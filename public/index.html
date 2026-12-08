@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0A0A0A">
+  <title>ВОВЕР</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <section class="auth" id="auth" hidden>
+    <div class="auth-card">
+      <div class="wordmark">
+        <svg class="wave" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5.4" r="3.6" fill="currentColor" stroke="none"/><circle cx="10.8" cy="5.4" r=".8" fill="#0A0A0A" stroke="none"/><circle cx="13.2" cy="5.4" r=".8" fill="#0A0A0A" stroke="none"/><path d="M3 18c2.2-.2 2.2-5 4.6-5 1.8 0 2.2 8 4.4 8s2.6-8 4.4-8c2.4 0 2.4 4.8 4.6 5"/></svg>
+        <h1>ВОВЕР</h1>
+      </div>
+      <div class="seg" role="tablist" aria-label="Вход или регистрация">
+        <button type="button" role="tab" id="tabLogin" aria-selected="true">Войти</button>
+        <button type="button" role="tab" id="tabRegister" aria-selected="false">Регистрация</button>
+      </div>
+      <form id="authForm" novalidate>
+        <label for="username">Ник</label>
+        <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required>
+        <label for="password">Пароль</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="100" required>
+        <p class="hint" id="authHint" hidden>Ник: 3–20 символов, по нему вас найдут. Пароль: не короче 8.</p>
+        <p class="error" id="authError" role="alert" hidden></p>
+        <button class="primary" id="authSubmit" type="submit">Войти</button>
+      </form>
+    </div>
+  </section>
+
+  <div class="app" id="app" hidden>
+    <header class="top">
+      <div class="wordmark small">
+        <svg class="wave" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5.4" r="3.6" fill="currentColor" stroke="none"/><circle cx="10.8" cy="5.4" r=".8" fill="#0A0A0A" stroke="none"/><circle cx="13.2" cy="5.4" r=".8" fill="#0A0A0A" stroke="none"/><path d="M3 18c2.2-.2 2.2-5 4.6-5 1.8 0 2.2 8 4.4 8s2.6-8 4.4-8c2.4 0 2.4 4.8 4.6 5"/></svg>
+        <h1>ВОВЕР</h1>
+      </div>
+      <button type="button" class="me-chip" id="logout" title="Сменить аккаунт" aria-label="Сменить аккаунт"><span class="ava" id="meAva"></span><span id="meName"></span></button>
+    </header>
+
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Чаты"></nav>
+
+    <form class="adddm" id="addDmForm" hidden>
+      <label for="dmName" class="sr">Ник собеседника</label>
+      <input id="dmName" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="21" placeholder="Ник собеседника">
+      <button type="submit" class="primary small" id="dmGo">Начать чат</button>
+      <p class="error" id="dmError" role="alert" hidden></p>
+    </form>
+
+    <div class="status" id="status" role="status" hidden></div>
+    <main class="list" id="list" aria-live="polite"></main>
+
+    <section class="emoji" id="emoji" hidden aria-label="Эмодзи">
+      <div class="emoji-cats" id="emojiCats" role="tablist"></div>
+      <div class="emoji-grid" id="emojiGrid"></div>
+    </section>
+
+    <form class="composer" id="form">
+      <button class="icon" id="emojiBtn" type="button" aria-label="Эмодзи" aria-expanded="false">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.6"/></svg>
+      </button>
+      <textarea id="msg" rows="1" maxlength="2000" enterkeyhint="send" aria-label="Сообщение" placeholder="Сообщение"></textarea>
+      <button class="send" id="send" type="submit" aria-label="Отправить" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </button>
+    </form>
+  </div>
+  <div class="sheet" id="sheet" hidden>
+    <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <h2 id="sheetTitle"></h2>
+      <p class="hint" id="sheetText" hidden></p>
+      <div class="sheet-list" id="sheetList"></div>
+      <div class="sheet-actions" id="sheetActions"></div>
+    </div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

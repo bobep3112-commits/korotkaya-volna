@@ -1,0 +1,9 @@
+{
+  "name": "korotkaya-volna",
+  "version": "1.0.0",
+  "description": "Мессенджер на чистом Node.js без зависимостей",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}
