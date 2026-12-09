@@ -229,3 +229,11 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .emoji-grid.stk img { display: block; width: 100%; height: 84px; object-fit: contain; border-radius: 10px; }
 .emoji-grid.stk .stk-add svg { width: 30px; height: 30px; }
 .emoji-grid.stk .stk-add { font-size: 12px; }
+
+.pw { position: relative; }
+.pw input { padding-right: 46px; }
+.eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; border-radius: 50%; }
+.eye .slash { opacity: 0; }
+.eye[aria-pressed="true"] { color: var(--accent); }
+.eye[aria-pressed="true"] .slash { opacity: 1; }
+#pw2wrap { display: flex; flex-direction: column; gap: 6px; }

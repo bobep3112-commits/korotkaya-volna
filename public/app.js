@@ -113,19 +113,28 @@
     $('tabRegister').setAttribute('aria-selected', m === 'register');
     $('authSubmit').textContent = m === 'login' ? 'Войти' : 'Создать аккаунт';
     $('authHint').hidden = m === 'login';
+    $('pw2wrap').hidden = m === 'login'; $('password2').value = '';
     $('password').autocomplete = m === 'login' ? 'current-password' : 'new-password';
     $('authError').hidden = true;
   }
   $('tabLogin').addEventListener('click', function () { setMode('login'); });
   $('tabRegister').addEventListener('click', function () { setMode('register'); });
+  $('eye').addEventListener('click', function () {
+    var show = $('password').type === 'password';
+    $('password').type = show ? 'text' : 'password'; $('password2').type = show ? 'text' : 'password';
+    this.setAttribute('aria-pressed', show ? 'true' : 'false'); this.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль');
+  });
   $('authForm').addEventListener('submit', function (e) {
     e.preventDefault();
+    if (mode === 'register' && $('password').value !== $('password2').value) {
+      $('authError').textContent = 'Пароли не совпадают. Проверьте оба поля.'; $('authError').hidden = false; return;
+    }
     var btn = $('authSubmit'); btn.disabled = true; $('authError').hidden = true;
     api('POST', mode === 'login' ? '/api/login' : '/api/register',
       { username: $('username').value, password: $('password').value }).then(function (r) {
       btn.disabled = false;
       if (!r.ok) { $('authError').textContent = (r.data && r.data.error) || 'Не получилось. Попробуйте ещё раз.'; $('authError').hidden = false; return; }
-      $('password').value = ''; offerAfterLogin = true;
+      $('password').value = ''; $('password2').value = ''; offerAfterLogin = true;
       boot();
     });
   });

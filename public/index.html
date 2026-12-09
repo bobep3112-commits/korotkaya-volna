@@ -26,7 +26,16 @@
         <label for="username">Ник</label>
         <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required>
         <label for="password">Пароль</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" maxlength="100" required>
+        <div class="pw">
+          <input id="password" name="password" type="password" autocomplete="current-password" maxlength="100" required>
+          <button type="button" class="eye" id="eye" aria-label="Показать пароль" aria-pressed="false">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg>
+          </button>
+        </div>
+        <div id="pw2wrap" hidden>
+          <label for="password2">Повторите пароль</label>
+          <div class="pw"><input id="password2" name="password2" type="password" autocomplete="new-password" maxlength="100"></div>
+        </div>
         <p class="hint" id="authHint" hidden>Ник: 3–20 символов, по нему вас найдут. Пароль: не короче 8.</p>
         <p class="error" id="authError" role="alert" hidden></p>
         <button class="primary" id="authSubmit" type="submit">Войти</button>
