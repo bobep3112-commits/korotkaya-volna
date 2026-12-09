@@ -6,7 +6,67 @@
     { id: 'offtop', name: 'Оффтоп' }
   ];
   var PALETTE = ['#FF8A3D', '#FFC24D', '#FF7A90', '#6CB8FF', '#5FD3A6', '#B7A1FF', '#B6E04F', '#E6D3B3'];
+  // Стикеры: герой ВОВЕР в разных настроениях. Рисуются кодом, сервер хранит только имя.
+  var role = 'user', premium = false, badgeOff = false, theme = 'cyan', donateUrl = '', ownerName = '';
+  var badges = { admins: [], premium: [] };
+  var THEMES = {
+    cyan: ['Голубой', '#7FDBFF', '#CFF4FF', '#5B8794', '#0E7490'], orange: ['Оранжевый', '#FF8A3D', '#FFE0C9', '#9A6B4F', '#C2410C'],
+    red: ['Красный', '#FF6B6B', '#FFD6D6', '#9A6262', '#B91C1C'], blue: ['Синий', '#6FA8FF', '#D6E6FF', '#5F7699', '#1D4ED8'],
+    green: ['Зелёный', '#5FD3A6', '#D3F5E8', '#5B8A79', '#0F766E'], purple: ['Фиолетовый', '#B7A1FF', '#E6DEFF', '#7A6E9A', '#6D28D9'],
+    pink: ['Розовый', '#FF8FB1', '#FFDCE8', '#9A6678', '#BE185D'], yellow: ['Жёлтый', '#FFD36B', '#FFF0C7', '#8F7B44', '#A16207'],
+    white: ['Белый', '#F4F4F2', '#F4F4F2', '#6E6E69', '#52525B']
+  };
+  function applyTheme(id) {
+    var t = THEMES[id] || THEMES.cyan, r = document.documentElement.style;
+    r.setProperty('--accent', t[1]); r.setProperty('--own', t[2]); r.setProperty('--own-meta', t[3]); r.setProperty('--own-del', t[4]); r.setProperty('--logo', t[2]);
+  }
+  function has(list, n) { n = String(n).toLowerCase(); return list.some(function (x) { return x.toLowerCase() === n; }); }
+  function decorate(n) { return n + (has(badges.admins, n) ? ' ★' : '') + (has(badges.premium, n) ? ' 🌑' : ''); }
+  function setMeChip() { if (me) $('meName').textContent = decorate(me); }
+  function loadBadges() {
+    api('GET', '/api/badges').then(function (r) { if (r.ok) { badges = r.data; setMeChip(); if (me) render(); } });
+  }
+  function readMe(d) {
+    role = d.role || 'user'; premium = !!d.premium; badgeOff = !!d.badgeOff; theme = d.theme || 'cyan'; donateUrl = d.donate || ''; ownerName = d.ownerName || '';
+    applyTheme(theme);
+  }
+  function refreshMe() { api('GET', '/api/me').then(function (r) { if (r.ok) readMe(r.data); else if (r.status === 401 || r.status === 403) leaveChat(); }); }
+  var STK = (function () {
+    var BODY = 'M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 17.5 21 17.5';
+    var UP = 'M3 8.2C4.5 8.2 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 8.2 21 8.2';
+    var D = '#0A0A0A';
+    var eyes = '<ellipse cx="10.6" cy="4.8" rx=".8" ry="1.2" fill="' + D + '"/><ellipse cx="13.4" cy="4.8" rx=".8" ry="1.2" fill="' + D + '"/>';
+    var smile = '<path d="M10.4 6.5q1.6 1.4 3.2 0" fill="none" stroke="' + D + '" stroke-width=".6" stroke-linecap="round"/>';
+    function mk(c, body, face, extra) {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="4" fill="' + c + '"/>' + face +
+        '<path d="' + body + '" fill="none" stroke="' + c + '" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' + (extra || '') + '</svg>';
+    }
+    var line = function (d) { return '<path d="' + d + '" fill="none" stroke="' + D + '" stroke-width=".7" stroke-linecap="round" stroke-linejoin="round"/>'; };
+    var heart = function (x, y, s, c) { return '<path transform="translate(' + x + ' ' + y + ') scale(' + s + ')" d="M0 .9C-1.4-.6-1.4-1.9 0-1.9c.5 0 .9.3 1 .7.1-.4.5-.7 1-.7 1.4 0 1.4 1.3 0 2.8z" fill="' + c + '"/>'; };
+    return {
+      hi: mk('#CFF4FF', UP, eyes + smile),
+      love: mk('#FF8FB1', BODY, heart(10.6, 5, 1.1, '#E5484D') + heart(13.4, 5, 1.1, '#E5484D') + smile, heart(19, 3, 1.4, '#FF6B8A')),
+      laugh: mk('#FFD36B', UP, line('M9.7 5.2q.9-1.2 1.8 0M12.5 5.2q.9-1.2 1.8 0') + '<path d="M10.2 6.4q1.8 2 3.6 0z" fill="' + D + '"/>'),
+      cool: mk('#7FDBFF', BODY, '<rect x="8.6" y="3.7" width="3" height="1.9" rx=".7" fill="' + D + '"/><rect x="12.4" y="3.7" width="3" height="1.9" rx=".7" fill="' + D + '"/><path d="M11.6 4.4h.8" stroke="' + D + '" stroke-width=".5"/>' + smile),
+      wow: mk('#B7A1FF', UP, '<circle cx="10.6" cy="4.6" r="1" fill="' + D + '"/><circle cx="13.4" cy="4.6" r="1" fill="' + D + '"/><ellipse cx="12" cy="6.6" rx=".7" ry=".9" fill="' + D + '"/>', '<path d="M18.5 1.5l.4 1.2M20 2.5l-.9.9M21 4h-1.2" stroke="#B7A1FF" stroke-width=".6" stroke-linecap="round"/>'),
+      sleep: mk('#9FB3C8', BODY, line('M9.8 5q.8.7 1.6 0M12.6 5q.8.7 1.6 0') + '<circle cx="12" cy="6.6" r=".5" fill="' + D + '"/>', '<text x="17" y="4" font-size="3.4" font-weight="700" fill="#9FB3C8" font-family="sans-serif">Zz</text>'),
+      sad: mk('#8FB8FF', BODY, eyes + line('M10.4 7.2q1.6-1.3 3.2 0'), '<path d="M10 6.2q-.4 1 0 1.6" fill="none" stroke="#7FDBFF" stroke-width=".6" stroke-linecap="round"/>'),
+      angry: mk('#FF7A6B', BODY, eyes + line('M9.4 3.2l2.2 1M14.6 3.2l-2.2 1') + line('M10.4 7q1.6-1.2 3.2 0')),
+      cheer: mk('#5FD3A6', UP, eyes + smile, '<path d="M2 3l.6 1.6M4 1.6l-.2 1.6M22 3l-.6 1.6M20 1.6l.2 1.6" stroke="#FFD36B" stroke-width=".7" stroke-linecap="round"/>'),
+      ok: mk('#CFF4FF', BODY, eyes + smile, '<path d="M17.6 14.2l1.4 1.4 2.6-3" fill="none" stroke="#5FD3A6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>'),
+      think: mk('#FFC24D', BODY, eyes + line('M10.8 6.8h2.4'), '<circle cx="17.2" cy="2.6" r=".5" fill="#FFC24D"/><circle cx="18.6" cy="1.6" r=".8" fill="#FFC24D"/><text x="19.6" y="2.6" font-size="3" fill="#FFC24D" font-family="sans-serif" font-weight="700">?</text>'),
+      bye: mk('#A0E7E5', 'M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 8.2 21 8.2', eyes + smile, '<path d="M21.6 4.4l.6 1M23 6.2h-1" stroke="#A0E7E5" stroke-width=".6" stroke-linecap="round"/>'),
+      cry: mk('#8FB8FF', BODY, line('M9.7 4.8q.9-.9 1.8 0M12.5 4.8q.9-.9 1.8 0') + line('M10.4 7.3q1.6-1.4 3.2 0'), '<path d="M10.2 5.4v2M13.8 5.4v2" stroke="#7FDBFF" stroke-width=".7" stroke-linecap="round"/>'),
+      shy: mk('#FFB5C2', BODY, line('M9.8 4.7q.8.8 1.6 0M12.6 4.7q.8.8 1.6 0') + '<circle cx="9.4" cy="6" r=".8" fill="#FF6B8A" opacity=".7"/><circle cx="14.6" cy="6" r=".8" fill="#FF6B8A" opacity=".7"/>' + line('M11.2 6.8q.8.5 1.6 0')),
+      gift: mk('#FFC24D', UP, eyes + smile, '<rect x=".8" y="1" width="4.6" height="3.8" rx=".5" fill="#E5484D"/><path d="M3.1 1v3.8M.8 2.9h4.6" stroke="#FFD36B" stroke-width=".6"/>'),
+      party: mk('#FF8A3D', UP, eyes + smile, '<path d="M9.6 2.2L12 .2l2.4 2z" fill="#FFD36B"/><circle cx="12" cy=".2" r=".5" fill="#E5484D"/>')
+    };
+  })();
+  var STK_IDS = Object.keys(STK);
+  var STK_IMG = { 'img-vas': '/stickers/vas.jpg' };
+  var BIG_EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D|\p{Emoji_Modifier})*\s*){1,3}$/u;
   var EMOJI = [
+    { icon: '⭐', stickers: true },
     { icon: '😀', list: '😀 😃 😄 😁 😆 😅 😂 🤣 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 😎 🤓 🥳 😏 😒 😔 😢 😭 😤 😡 🤯 😱 😳 🥺 😴 🤔 🤗 🙄 😬 🤐 😶 😐' },
     { icon: '👍', list: '👍 👎 👌 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👋 🤚 ✋ 🖖 👏 🙌 🤝 🙏 💪 ✍️ 🫶 🤌 👀 🧠' },
     { icon: '❤️', list: '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 ❣️ 💕 💞 💓 💗 💖 💘 ✨ ⭐ 🌟 💫 🔥 💥 💯 ✅ ❌ ❗ ❓ ⚡' },
@@ -69,6 +129,63 @@
       boot();
     });
   });
+  // ---------- настройки, пожертвования, управление ----------
+  function openDonate() {
+    openSheet('Пожертвования', 'Проект живёт на добровольные пожертвования. Премиум открывает цвета оформления (красный, синий, зелёный и другие) и значок 🌑 после ника.');
+    if (premium) $('sheetList').appendChild(mk('p', 'hint', 'У вас уже есть премиум. Спасибо!'));
+    if (donateUrl) {
+      var link = mk('a', 'primary linkbtn', 'Пожертвовать'); link.href = donateUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      $('sheetActions').appendChild(link);
+      $('sheetList').appendChild(mk('p', 'hint', 'После оплаты напишите @' + ownerName + ' в личные сообщения и укажите свой ник. Премиум выдадут вручную.'));
+    } else {
+      $('sheetList').appendChild(mk('p', 'hint', 'Ссылка для оплаты пока не настроена.' + (role === 'owner' ? ' Задайте переменную DONATE_URL на сервере (адрес https://...).' : '')));
+    }
+    $('sheetActions').appendChild(btn('Закрыть', 'ghost', closeSheet));
+  }
+  function openSettings() {
+    openSheet('Настройки');
+    var L = $('sheetList');
+    var r1 = mk('div', 'set-row'); r1.appendChild(mk('span', null, 'Значок 🌑 после ника'));
+    if (premium) {
+      r1.appendChild(btn(badgeOff ? 'Выключен' : 'Включён', 'ghost sm' + (badgeOff ? '' : ' on'), function () {
+        api('POST', '/api/settings', { badgeOff: !badgeOff }).then(function (r) { if (r.ok) { badgeOff = !badgeOff; openSettings(); } });
+      }));
+    } else r1.appendChild(mk('span', 'muted', 'нужен премиум'));
+    L.appendChild(r1);
+    L.appendChild(mk('div', 'set-h', 'Цвет оформления'));
+    var sw = mk('div', 'swatches');
+    Object.keys(THEMES).forEach(function (id) {
+      var b = mk('button', 'sw' + (id === theme ? ' on' : '') + (id !== 'cyan' && !premium ? ' lock' : '')); b.type = 'button';
+      b.setAttribute('aria-label', THEMES[id][0]); b.title = THEMES[id][0]; b.style.setProperty('--c', THEMES[id][1]);
+      b.addEventListener('click', function () {
+        if (id !== 'cyan' && !premium) return openDonate();
+        api('POST', '/api/settings', { theme: id }).then(function (r) { if (r.ok) { theme = id; applyTheme(id); openSettings(); } else flash((r.data && r.data.error) || 'Не получилось.', true, 4000); });
+      });
+      sw.appendChild(b);
+    });
+    L.appendChild(sw);
+    if (!premium) L.appendChild(mk('p', 'hint', 'Другие цвета открываются с премиумом. Он выдаётся после пожертвования.'));
+    if (role !== 'user') {
+      L.appendChild(mk('div', 'set-h', 'Управление'));
+      var inp = document.createElement('input'); inp.placeholder = 'Ник пользователя'; inp.autocomplete = 'off'; inp.autocapitalize = 'none'; inp.spellcheck = false; inp.maxLength = 21;
+      var out = mk('p', 'hint', ''); var grid = mk('div', 'adm-grid');
+      function act(path, body, label) {
+        var n = inp.value.trim().replace(/^@/, '');
+        if (!n) { out.textContent = 'Введите ник.'; return; }
+        body.name = n;
+        api('POST', path, body).then(function (r) { out.textContent = r.ok ? 'Готово: ' + label + ' для ' + n + '.' : ((r.data && r.data.error) || 'Не получилось.'); });
+      }
+      var items = [['Дать премиум', '/api/admin/grant', { what: 'premium', on: true }], ['Снять премиум', '/api/admin/grant', { what: 'premium', on: false }],
+        ['Забанить', '/api/admin/ban', { on: true }], ['Разбанить', '/api/admin/ban', { on: false }]];
+      if (role === 'owner') items.push(['Сделать админом', '/api/admin/grant', { what: 'admin', on: true }], ['Снять админа', '/api/admin/grant', { what: 'admin', on: false }]);
+      items.forEach(function (it) { grid.appendChild(btn(it[0], 'ghost sm', function () { act(it[1], Object.assign({}, it[2]), it[0].toLowerCase()); })); });
+      L.append(inp, grid, out);
+    }
+    $('sheetActions').appendChild(btn('Закрыть', 'ghost', closeSheet));
+  }
+  $('setBtn').addEventListener('click', function () { closeDrawer(); openSettings(); });
+  $('donBtn').addEventListener('click', function () { closeDrawer(); openDonate(); });
+
   // ---------- установка как приложение ----------
   var installEv = null;
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
@@ -142,18 +259,19 @@
     if (es) { es.close(); es = null; }
     me = null; blocked = []; dms = []; msgs = []; seen = {}; unread = {}; hadOpen = false;
     cur = { t: 'ch', id: 'general' };
+    role = 'user'; premium = false; theme = 'cyan'; applyTheme('cyan');
     $('emoji').hidden = true; $('addDmForm').hidden = true;
     showAuth();
   }
   function boot() {
     api('GET', '/api/me').then(function (r) {
       if (!r.ok) return showAuth();
-      me = r.data.user; dms = r.data.dms || []; blocked = (r.data.blocked || []).map(function (n) { return n.toLowerCase(); });
+      readMe(r.data); me = r.data.user; dms = r.data.dms || []; blocked = (r.data.blocked || []).map(function (n) { return n.toLowerCase(); });
       var saved = null;
       try { saved = JSON.parse(store('kv.cur') || 'null'); } catch (e) {}
       if (saved && ((saved.t === 'ch' && CHANNELS.some(function (c) { return c.id === saved.id; })) || (saved.t === 'dm' && dms.indexOf(saved.id) >= 0))) cur = saved;
       $('auth').hidden = true; $('app').hidden = false;
-      $('meName').textContent = me; $('meAva').textContent = Array.from(me)[0].toUpperCase(); $('meAva').style.setProperty('--c', '#7FDBFF');
+      setMeChip(); $('meAva').textContent = Array.from(me)[0].toUpperCase(); $('meAva').style.setProperty('--c', 'var(--accent)'); loadBadges();
       renderTabs(); updatePlaceholder(); loadMessages(); connect();
       if (offerAfterLogin) { offerAfterLogin = false; if (!isSaved(me)) offerSave(); }
     });
@@ -279,6 +397,7 @@
       hadOpen = true;
     };
     es.addEventListener('message', function (e) { addMessage(JSON.parse(e.data)); });
+    es.addEventListener('profiles', function () { loadBadges(); refreshMe(); });
     es.addEventListener('delete', function (e) {
       var d = JSON.parse(e.data);
       var n = msgs.length;
@@ -355,14 +474,24 @@
       }
       var bub = document.createElement('div'); bub.className = 'bubble';
       if (!mine && !grouped && cur.t === 'ch') {
-        var who = document.createElement('span'); who.className = 'who'; who.textContent = m.user;
+        var who = document.createElement('span'); who.className = 'who'; who.textContent = decorate(m.user);
         who.style.setProperty('--c', color);
         bub.appendChild(who);
       }
-      if (m.file) bub.appendChild(fileNode(m.file));
-      if (m.text) { var tx = document.createElement('div'); tx.className = 'txt'; tx.textContent = m.text; bub.appendChild(tx); }
+      if (m.stk && m.file) {
+        bub.classList.add('stk'); var ms = document.createElement('div'); ms.className = 'sticker photo';
+        var mi = document.createElement('img'); mi.src = '/api/files/' + m.file.id; mi.alt = '';
+        if (m.file.w && m.file.h) { mi.width = m.file.w; mi.height = m.file.h; }
+        mi.addEventListener('error', function () { ms.className = 'att gone'; ms.textContent = 'Стикер недоступен'; });
+        ms.appendChild(mi); bub.appendChild(ms);
+      } else if (m.sticker && STK_IMG[m.sticker]) {
+        bub.classList.add('stk'); var is = document.createElement('div'); is.className = 'sticker photo';
+        var ii = document.createElement('img'); ii.src = STK_IMG[m.sticker]; ii.alt = ''; is.appendChild(ii); bub.appendChild(is);
+      } else if (m.sticker && STK[m.sticker]) { bub.classList.add('stk'); var sk = document.createElement('div'); sk.className = 'sticker'; sk.innerHTML = STK[m.sticker]; bub.appendChild(sk); }
+      if (m.file && !m.stk) bub.appendChild(fileNode(m.file));
+      if (m.text) { var tx = document.createElement('div'); tx.className = 'txt' + (!m.file && BIG_EMOJI.test(m.text) ? ' big' : ''); tx.textContent = m.text; bub.appendChild(tx); }
       var meta = document.createElement('div'); meta.className = 'meta';
-      if (mine) {
+      if (mine || (role !== 'user' && cur.t === 'ch')) {
         var del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = 'Удалить';
         del.addEventListener('click', function (ev) {
           ev.stopPropagation();
@@ -394,11 +523,88 @@
       cats.appendChild(b);
     });
     var grid = $('emojiGrid'); grid.replaceChildren();
+    grid.className = 'emoji-grid' + (EMOJI[emojiCat].stickers ? ' stk' : '');
+    if (EMOJI[emojiCat].stickers) {
+      var add = document.createElement('button'); add.type = 'button'; add.className = 'stk-add'; add.setAttribute('aria-label', 'Сделать стикер из фото');
+      add.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Свой</span>';
+      add.addEventListener('click', function () { $('stkIn').click(); });
+      grid.appendChild(add);
+      if (myStk === null) loadMyStk();
+      (myStk || []).forEach(function (s) {
+        var cell = document.createElement('div'); cell.className = 'stk-cell';
+        var b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Мой стикер');
+        var im = document.createElement('img'); im.src = '/api/files/' + s.id; im.alt = ''; im.loading = 'lazy'; b.appendChild(im);
+        b.addEventListener('click', function () { sendSticker(null, s.id); });
+        var x = document.createElement('button'); x.type = 'button'; x.className = 'stk-x'; x.textContent = '×'; x.setAttribute('aria-label', 'Удалить стикер');
+        var armed = false;
+        x.addEventListener('click', function () {
+          if (!armed) { armed = true; x.textContent = 'Удалить?'; x.classList.add('on'); setTimeout(function () { armed = false; x.textContent = '×'; x.classList.remove('on'); }, 3000); return; }
+          api('DELETE', '/api/stickers/' + s.id).then(function (r) { if (r.ok) { myStk = myStk.filter(function (q) { return q.id !== s.id; }); renderEmoji(); } });
+        });
+        cell.append(b, x); grid.appendChild(cell);
+      });
+      Object.keys(STK_IMG).forEach(function (id) {
+        var b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Стикер'); var im = document.createElement('img'); im.src = STK_IMG[id]; im.alt = ''; b.appendChild(im);
+        b.addEventListener('click', function () { sendSticker(id); });
+        grid.appendChild(b);
+      });
+      STK_IDS.forEach(function (id) {
+        var b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-label', 'Стикер ' + id); b.innerHTML = STK[id];
+        b.addEventListener('click', function () { sendSticker(id); });
+        grid.appendChild(b);
+      });
+      return;
+    }
     EMOJI[emojiCat].list.split(' ').forEach(function (em) {
       var b = document.createElement('button');
       b.type = 'button'; b.textContent = em;
       b.addEventListener('click', function () { insertEmoji(em); });
       grid.appendChild(b);
+    });
+  }
+  var myStk = null;
+  function loadMyStk() {
+    myStk = [];
+    api('GET', '/api/stickers').then(function (r) { if (r.ok) { myStk = r.data.stickers || []; if (!$('emoji').hidden && EMOJI[emojiCat].stickers) renderEmoji(); } else myStk = null; });
+  }
+  $('stkIn').addEventListener('change', function () {
+    var file = this.files && this.files[0]; this.value = '';
+    if (!file || !window.createImageBitmap) return;
+    flash('Делаю стикер…');
+    createImageBitmap(file).then(function (bm) {
+      var pad = 8, max = 480, sc = Math.min(1, max / Math.max(bm.width, bm.height));
+      var iw = Math.round(bm.width * sc), ih = Math.round(bm.height * sc), W = iw + pad * 2, H = ih + pad * 2;
+      var c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d');
+      function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+      var rad = Math.min(iw, ih) * 0.14;
+      g.fillStyle = '#fff'; rr(0, 0, W, H, rad + pad); g.fill();
+      g.save(); rr(pad, pad, iw, ih, rad); g.clip(); g.drawImage(bm, pad, pad, iw, ih); g.restore();
+      c.toBlob(function (blob) {
+        if (!blob) return flash('Не получилось сделать стикер.', true, 4000);
+        upload2(blob, W, H);
+      }, 'image/webp', 0.85);
+    }).catch(function () { flash('Не получилось открыть картинку.', true, 4000); });
+  });
+  function upload2(blob, w, h) {
+    fetch('/api/stickers?w=' + w + '&h=' + h, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'image/webp' }, body: blob })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d }; }); })
+      .catch(function () { return { ok: false, data: { error: 'Нет связи с сервером.' } }; })
+      .then(function (r) {
+        if (!r.ok) return flash((r.data && r.data.error) || 'Стикер не сохранён.', true, 5000);
+        flash('Стикер сохранён', false, 2000);
+        myStk = (myStk || []).concat([{ id: r.data.id, w: w, h: h }]);
+        if (!$('emoji').hidden) renderEmoji();
+      });
+  }
+  function sendSticker(id, mine) {
+    var body = cur.t === 'ch' ? { ch: cur.id } : { to: cur.id };
+    if (mine) body.my = mine; else body.sticker = id;
+    forceStick = true;
+    toggleEmoji(false);
+    api('POST', '/api/messages', body).then(function (r) {
+      if (r.ok) return addMessage(r.data.message);
+      if (r.status === 401) return leaveChat();
+      flash((r.data && r.data.error) || 'Стикер не отправлен.', true, 5000);
     });
   }
   function insertEmoji(em) {

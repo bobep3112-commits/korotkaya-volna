@@ -38,6 +38,8 @@ Z=$(ls -t ~/downloads/korotkaya-volna*.zip ~/storage/downloads/korotkaya-volna*.
 | `HOST` | 0.0.0.0 | адрес, на котором слушает сервер |
 | `DATA_DIR` | ./data | папка с базой (`db.json`) |
 | `TRUST_PROXY` | не задано | `1`, если сайт стоит за nginx или Caddy: берёт IP из `X-Forwarded-For` для лимитов |
+| `OWNER` | богданн | ник владельца: он назначает админов, выдаёт премиум, банит. Зарегистрируйте этот ник первым |
+| `DONATE_URL` | не задано | ссылка https для пожертвований (Boosty, ЮMoney и т.п.), кнопка в разделе «Пожертвовать» |
 | `COOKIE_SECURE` | не задано | `1` добавляет флаг Secure к cookie сессии |
 
 ## Как выложить в интернет

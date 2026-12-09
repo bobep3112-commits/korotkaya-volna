@@ -28,7 +28,7 @@ const SESSION_MS = 30 * 24 * 3600 * 1000;
 // ---------- хранилище: один JSON-файл ----------
 const UP_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UP_DIR, { recursive: true });
-let db = { users: {}, sessions: {}, messages: [], uploads: {} };
+let db = { users: {}, sessions: {}, messages: [], uploads: {}, stickers: {} };
 function loadFrom(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 try {
   db = Object.assign(db, loadFrom(DB_FILE));
@@ -95,7 +95,7 @@ async function init() {
   for (let i = 0; i < 4; i++) {
     try {
       const v = await remoteCmd(['GET', REMOTE_KEY]);
-      if (v) { db = Object.assign({ users: {}, sessions: {}, messages: [], uploads: {} }, JSON.parse(v)); console.log('База загружена из облака.'); }
+      if (v) { db = Object.assign({ users: {}, sessions: {}, messages: [], uploads: {}, stickers: {} }, JSON.parse(v)); console.log('База загружена из облака.'); }
       else if (Object.keys(db.users).length) { dirty = true; await pushRemote(); console.log('Локальная база отправлена в облако.'); }
       return;
     } catch (e) { console.error('облачная база недоступна:', e.message); await new Promise((r) => setTimeout(r, 2000)); }
@@ -176,7 +176,7 @@ function currentUserKey(req) {
   const s = db.sessions[h];
   if (!s) return null;
   if (Date.now() > s.exp) { delete db.sessions[h]; save(); return null; }
-  return db.users[s.user] ? s.user : null;
+  return db.users[s.user] && !db.users[s.user].banned ? s.user : null;
 }
 function createSession(req, res, userKey, status, payload) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -185,6 +185,14 @@ function createSession(req, res, userKey, status, payload) {
   send(res, status, payload, { 'Set-Cookie': sessionCookie(req, token, SESSION_MS / 1000) });
 }
 // ---------- вложения: фото, видео, аудио ----------
+// Роли: владелец (задаётся переменной OWNER) -> админы -> пользователи. Премиум выдаёт админ или владелец.
+const OWNER_KEY = String(process.env.OWNER || 'богданн').trim().toLowerCase();
+const DONATE_URL = /^https:\/\//.test(process.env.DONATE_URL || '') ? process.env.DONATE_URL : '';
+const THEMES = ['cyan', 'orange', 'red', 'blue', 'green', 'purple', 'pink', 'yellow', 'white'];
+const isOwner = (k) => k === OWNER_KEY;
+const isAdmin = (k) => isOwner(k) || !!(db.users[k] && db.users[k].admin);
+const isPremium = (k) => isAdmin(k) || !!(db.users[k] && db.users[k].premium);
+const STICKERS = new Set(['img-vas', 'bye', 'cry', 'shy', 'gift', 'hi', 'love', 'laugh', 'cool', 'wow', 'sleep', 'sad', 'angry', 'cheer', 'ok', 'think', 'party']);
 const MB = 1024 * 1024;
 const MEDIA = {
   'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'image/gif': 'image',
@@ -194,14 +202,22 @@ const MEDIA = {
 };
 const MEDIA_LIMIT = { image: 8 * MB, audio: 15 * MB, video: 30 * MB };
 const MAX_TOTAL = (Number(process.env.MAX_UPLOAD_TOTAL_MB) || 500) * MB;
+const MAX_STICKERS = 40;
 function usedBytes() {
-  let n = 0;
-  for (const m of db.messages) if (m.file) n += m.file.size || 0;
+  let n = 0; const seen = new Set();
+  for (const m of db.messages) if (m.file && !seen.has(m.file.id)) { seen.add(m.file.id); n += m.file.size || 0; }
+  for (const [id, st] of Object.entries(db.stickers || {})) if (!seen.has(id)) n += st.size || 0;
   for (const u of Object.values(db.uploads || {})) n += u.size || 0;
   return n;
 }
 function fileOk(id) { return typeof id === 'string' && /^[0-9a-f]{32}$/.test(id); }
 function dropFile(id) { if (fileOk(id)) fs.unlink(path.join(UP_DIR, id), () => {}); }
+// Файл удаляется с диска, только если его больше не использует ни сообщение, ни набор стикеров.
+function releaseFile(id) {
+  if (!id || (db.stickers && db.stickers[id])) return;
+  if (db.messages.some((x) => x.file && x.file.id === id)) return;
+  dropFile(id);
+}
 function looksRight(kind, mime, b) {
   if (kind !== 'image') return b.length > 0;
   if (mime === 'image/jpeg') return b[0] === 0xFF && b[1] === 0xD8;
@@ -273,6 +289,7 @@ async function handleApi(req, res, url) {
     const hash = await scrypt(pw.slice(0, 100), salt, 64);
     const ok = u && crypto.timingSafeEqual(hash, Buffer.from(u.hash, 'hex'));
     if (!ok) return send(res, 401, { error: 'Неверный ник или пароль.' });
+    if (u.banned) return send(res, 403, { error: 'Аккаунт заблокирован администратором.' });
     return createSession(req, res, key, 200, { user: u.name });
   }
 
@@ -290,7 +307,7 @@ async function handleApi(req, res, url) {
     const b = await readJson(req);
     const token = String(b.token || '');
     const sess = /^[0-9a-f]{64}$/.test(token) ? db.sessions[sha256(token)] : null;
-    if (!sess || Date.now() > sess.exp || !db.users[sess.user]) return send(res, 401, { error: 'Сохранение устарело. Войдите с паролем.' });
+    if (!sess || Date.now() > sess.exp || !db.users[sess.user] || db.users[sess.user].banned) return send(res, 401, { error: 'Сохранение устарело. Войдите с паролем.' });
     return send(res, 200, { user: db.users[sess.user].name }, { 'Set-Cookie': sessionCookie(req, token, SESSION_MS / 1000) });
   }
   if (route === 'POST /api/forget') {
@@ -314,7 +331,56 @@ async function handleApi(req, res, url) {
   if (route === 'GET /api/me') {
     const dms = (me.dms || []).map((k) => db.users[k] && db.users[k].name).filter(Boolean);
     const blocked = (me.blocked || []).map((k) => db.users[k] && db.users[k].name).filter(Boolean);
-    return send(res, 200, { user, channels: CHANNELS, dms, blocked });
+    const owner = db.users[OWNER_KEY];
+    return send(res, 200, {
+      user, channels: CHANNELS, dms, blocked,
+      role: isOwner(ukey) ? 'owner' : isAdmin(ukey) ? 'admin' : 'user',
+      premium: isPremium(ukey), badgeOff: !!me.badgeOff, theme: me.theme || 'cyan',
+      donate: DONATE_URL, ownerName: owner ? owner.name : OWNER_KEY
+    });
+  }
+
+  if (route === 'GET /api/badges') {
+    const admins = [], premium = [];
+    for (const [k, u] of Object.entries(db.users)) {
+      if (isAdmin(k)) admins.push(u.name);
+      if (isPremium(k) && !u.badgeOff) premium.push(u.name);
+    }
+    return send(res, 200, { admins, premium });
+  }
+
+  if (route === 'POST /api/settings') {
+    const b = await readJson(req);
+    if (typeof b.badgeOff === 'boolean') me.badgeOff = b.badgeOff;
+    if (b.theme !== undefined) {
+      const t = String(b.theme);
+      if (!THEMES.includes(t)) return send(res, 400, { error: 'Нет такого цвета.' });
+      if (t !== 'cyan' && !isPremium(ukey)) return send(res, 403, { error: 'Цвета доступны с премиумом.' });
+      me.theme = t;
+    }
+    save(); broadcast('profiles', {});
+    return send(res, 200, { ok: true });
+  }
+
+  if (route === 'POST /api/admin/grant' || route === 'POST /api/admin/ban') {
+    if (!isAdmin(ukey)) return send(res, 403, { error: 'Нет прав.' });
+    const b = await readJson(req);
+    const tk = String(b.name || '').trim().replace(/^@/, '').toLowerCase();
+    const target = db.users[tk];
+    if (!target) return send(res, 404, { error: 'Такого ника нет.' });
+    if (route === 'POST /api/admin/grant') {
+      const what = b.what === 'admin' ? 'admin' : b.what === 'premium' ? 'premium' : null;
+      if (!what) return send(res, 400, { error: 'Нельзя.' });
+      if (what === 'admin' && !isOwner(ukey)) return send(res, 403, { error: 'Админов назначает только владелец.' });
+      if (what === 'admin' && isOwner(tk)) return send(res, 400, { error: 'Владелец уже главный.' });
+      target[what] = !!b.on;
+    } else {
+      if (tk === ukey || isOwner(tk) || (isAdmin(tk) && !isOwner(ukey))) return send(res, 403, { error: 'Этого пользователя забанить нельзя.' });
+      target.banned = b.on !== false;
+      if (target.banned) for (const [h, sess] of Object.entries(db.sessions)) if (sess.user === tk) delete db.sessions[h];
+    }
+    save(); broadcast('profiles', {});
+    return send(res, 200, { ok: true });
   }
 
   if (route === 'POST /api/block' || route === 'POST /api/unblock') {
@@ -362,15 +428,55 @@ async function handleApi(req, res, url) {
     return send(res, 201, { id });
   }
 
+  if (route === 'GET /api/stickers') {
+    const list = (me.stickers || []).map((id) => db.stickers[id] && { id, w: db.stickers[id].w, h: db.stickers[id].h }).filter(Boolean);
+    return send(res, 200, { stickers: list });
+  }
+  if (route === 'POST /api/stickers') {
+    if (!allow('stk:' + ukey, 10, 60 * 1000)) return send(res, 429, { error: 'Слишком много запросов. Подождите минуту.' });
+    const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    if (!['image/png', 'image/webp', 'image/jpeg'].includes(mime)) return send(res, 415, { error: 'Нужна картинка PNG, WebP или JPEG.' });
+    if ((me.stickers || []).length >= MAX_STICKERS) return send(res, 400, { error: `Можно сохранить не больше ${MAX_STICKERS} стикеров. Удалите ненужные.` });
+    if (usedBytes() > MAX_TOTAL) return send(res, 507, { error: 'Хранилище файлов заполнено.' });
+    const buf = await readBody(req, 1 * MB);
+    if (!looksRight('image', mime, buf)) return send(res, 400, { error: 'Файл повреждён или не подходит.' });
+    const id = crypto.randomBytes(16).toString('hex');
+    await fs.promises.writeFile(path.join(UP_DIR, id), buf);
+    const w = Math.min(Math.max(parseInt(url.searchParams.get('w'), 10) || 0, 0), 2000);
+    const h = Math.min(Math.max(parseInt(url.searchParams.get('h'), 10) || 0, 0), 2000);
+    db.stickers[id] = { owner: ukey, ts: Date.now(), size: buf.length, mime, kind: 'image', name: 'sticker', w, h };
+    if (!Array.isArray(me.stickers)) me.stickers = [];
+    me.stickers.push(id);
+    save();
+    return send(res, 201, { id, w, h });
+  }
+  if (req.method === 'DELETE' && url.pathname.startsWith('/api/stickers/')) {
+    const id = url.pathname.slice('/api/stickers/'.length);
+    if (!fileOk(id) || !db.stickers[id] || db.stickers[id].owner !== ukey) return send(res, 404, { error: 'Стикер не найден.' });
+    delete db.stickers[id];
+    me.stickers = (me.stickers || []).filter((x) => x !== id);
+    releaseFile(id);
+    save();
+    return send(res, 200, { ok: true });
+  }
+
   if (req.method === 'GET' && url.pathname.startsWith('/api/files/')) {
     const id = url.pathname.slice('/api/files/'.length);
     if (!fileOk(id)) return send(res, 404, { error: 'Не найдено.' });
     const m = db.messages.find((x) => x.file && x.file.id === id);
-    if (!m || (m.ch.startsWith('dm:') && !m.ch.split(':').slice(1).includes(ukey))) return send(res, 404, { error: 'Не найдено.' });
+    let meta;
+    if (m) {
+      if (m.ch.startsWith('dm:') && !m.ch.split(':').slice(1).includes(ukey)) return send(res, 404, { error: 'Не найдено.' });
+      meta = m.file;
+    } else {
+      const st = db.stickers[id];
+      if (!st || st.owner !== ukey) return send(res, 404, { error: 'Не найдено.' });
+      meta = st;
+    }
     const file = path.join(UP_DIR, id);
     let st;
     try { st = fs.statSync(file); } catch (e) { return send(res, 404, { error: 'Файл недоступен.' }); }
-    const head = { 'Content-Type': m.file.mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400', 'Content-Disposition': 'inline' };
+    const head = { 'Content-Type': meta.mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400', 'Content-Disposition': 'inline' };
     const rg = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
     if (rg && (rg[1] || rg[2])) {
       let a = rg[1] === '' ? Math.max(st.size - Number(rg[2]), 0) : Number(rg[1]);
@@ -406,9 +512,13 @@ async function handleApi(req, res, url) {
     if (!allow('msg:' + ukey, 20, 10 * 1000)) return send(res, 429, { error: 'Слишком быстро. Подождите немного.' });
     const b = await readJson(req);
     const text = String(b.text || '').trim();
+    const stk = b.sticker && STICKERS.has(String(b.sticker)) ? String(b.sticker) : null;
+    if (b.sticker && !stk) return send(res, 400, { error: 'Нет такого стикера.' });
+    const own = b.my ? db.stickers[String(b.my)] : null;
+    if (b.my && (!own || own.owner !== ukey)) return send(res, 400, { error: 'Стикер не найден.' });
     const up = b.file ? db.uploads[String(b.file)] : null;
     if (b.file && (!up || up.owner !== ukey)) return send(res, 400, { error: 'Файл не найден. Загрузите его заново.' });
-    if ((!text && !up) || text.length > MAX_TEXT) return send(res, 400, { error: `Сообщение: от 1 до ${MAX_TEXT} символов.` });
+    if ((!text && !up && !stk && !own) || text.length > MAX_TEXT) return send(res, 400, { error: `Сообщение: от 1 до ${MAX_TEXT} символов.` });
     let channelId, to = null, audience = null;
     if (b.to) {
       const okey = String(b.to).trim().toLowerCase();
@@ -425,6 +535,8 @@ async function handleApi(req, res, url) {
     }
     const m = { id: crypto.randomUUID(), ch: channelId, user, text, ts: Date.now() };
     if (to) m.to = to;
+    if (stk && !up) m.sticker = stk;
+    if (own && !up) { m.stk = 1; m.file = { id: String(b.my), kind: 'image', mime: own.mime, size: own.size, name: 'sticker' }; if (own.w && own.h) { m.file.w = own.w; m.file.h = own.h; } }
     if (up) {
       m.file = { id: String(b.file), kind: up.kind, mime: up.mime, size: up.size, name: up.name };
       if (up.w && up.h) { m.file.w = up.w; m.file.h = up.h; }
@@ -432,7 +544,8 @@ async function handleApi(req, res, url) {
     }
     db.messages.push(m);
     if (db.messages.length > MAX_MESSAGES) {
-      for (const old of db.messages.splice(0, db.messages.length - MAX_MESSAGES)) if (old.file) dropFile(old.file.id);
+      const gone = db.messages.splice(0, db.messages.length - MAX_MESSAGES);
+      for (const old of gone) if (old.file) releaseFile(old.file.id);
     }
     save();
     broadcast('message', m, audience);
@@ -443,9 +556,9 @@ async function handleApi(req, res, url) {
     const id = decodeURIComponent(url.pathname.slice('/api/messages/'.length));
     const i = db.messages.findIndex((m) => m.id === id);
     if (i < 0) return send(res, 404, { error: 'Сообщение не найдено.' });
-    if (db.messages[i].user !== user) return send(res, 403, { error: 'Можно удалять только свои сообщения.' });
+    if (db.messages[i].user !== user && !(isAdmin(ukey) && !db.messages[i].ch.startsWith('dm:'))) return send(res, 403, { error: 'Можно удалять только свои сообщения.' });
     const [m] = db.messages.splice(i, 1);
-    if (m.file) dropFile(m.file.id);
+    if (m.file) releaseFile(m.file.id);
     save();
     broadcast('delete', { id: m.id, ch: m.ch }, m.ch.startsWith('dm:') ? m.ch.split(':').slice(1) : null);
     return send(res, 200, { ok: true });
@@ -470,7 +583,7 @@ async function handleApi(req, res, url) {
 // ---------- статические файлы ----------
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json',
+  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json',
   '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8'
 };
 function serveStatic(req, res, url) {
