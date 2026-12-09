@@ -321,7 +321,7 @@
   }
   function updatePlaceholder() {
     var lock = cur.t === 'dm' && isBlocked(cur.id);
-    $('msg').placeholder = lock ? 'Вы заблокировали ' + cur.id : cur.t === 'dm' ? 'Сообщение для ' + cur.id : 'Сообщение';
+    $('msg').placeholder = lock ? 'Заблокирован' : 'Сообщение';
     $('msg').disabled = lock; $('fileBtn').disabled = lock; $('micBtn').disabled = lock; updateSend();
     var bar = $('dmbar'); bar.hidden = cur.t !== 'dm';
     if (cur.t === 'dm') {
