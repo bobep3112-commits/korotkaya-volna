@@ -63,7 +63,7 @@
     };
   })();
   var STK_IDS = Object.keys(STK);
-  var STK_IMG = { 'img-vas': '/stickers/vas.jpg' };
+  var STK_IMG = { 'img-vas': '/stickers/vas.png' };
   var BIG_EMOJI = /^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D|\p{Emoji_Modifier})*\s*){1,3}$/u;
   var EMOJI = [
     { icon: '⭐', stickers: true },
