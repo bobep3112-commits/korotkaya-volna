@@ -173,3 +173,16 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
   @keyframes slideUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   @keyframes pop { from { transform: scale(.7); } 60% { transform: scale(1.08); } to { transform: none; } }
 }
+
+/* вложения */
+.att { margin: 2px 0 4px; }
+.att img, .att video { display: block; max-width: 100%; height: auto; max-height: 340px; border-radius: 12px; background: var(--raised); }
+.att video { width: 100%; }
+.att audio { display: block; width: 230px; max-width: 100%; height: 40px; }
+.bubble:has(.att.audio) { min-width: min(260px, 80vw); }
+.att.gone { color: var(--muted); font-size: 13px; padding: 6px 2px; }
+.bubble:has(.att.image), .bubble:has(.att.video) { padding: 5px 5px 6px; }
+.bubble:has(.att.image) .meta, .bubble:has(.att.video) .meta, .bubble:has(.att.image) .txt, .bubble:has(.att.video) .txt, .bubble:has(.att.image) .who, .bubble:has(.att.video) .who { padding-inline: 8px; }
+.icon:disabled { opacity: .35; cursor: not-allowed; }
+.icon.rec { color: #fff; background: #E5484D; }
+@media (prefers-reduced-motion: no-preference) { .icon.rec { animation: recPulse 1.2s ease-in-out infinite; } @keyframes recPulse { 50% { box-shadow: 0 0 0 7px rgba(229, 72, 77, .25); } } }

@@ -26,8 +26,9 @@ const MAX_TEXT = 2000;
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 
 // ---------- хранилище: один JSON-файл ----------
-fs.mkdirSync(DATA_DIR, { recursive: true });
-let db = { users: {}, sessions: {}, messages: [] };
+const UP_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UP_DIR, { recursive: true });
+let db = { users: {}, sessions: {}, messages: [], uploads: {} };
 function loadFrom(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 try {
   db = Object.assign(db, loadFrom(DB_FILE));
@@ -94,7 +95,7 @@ async function init() {
   for (let i = 0; i < 4; i++) {
     try {
       const v = await remoteCmd(['GET', REMOTE_KEY]);
-      if (v) { db = Object.assign({ users: {}, sessions: {}, messages: [] }, JSON.parse(v)); console.log('База загружена из облака.'); }
+      if (v) { db = Object.assign({ users: {}, sessions: {}, messages: [], uploads: {} }, JSON.parse(v)); console.log('База загружена из облака.'); }
       else if (Object.keys(db.users).length) { dirty = true; await pushRemote(); console.log('Локальная база отправлена в облако.'); }
       return;
     } catch (e) { console.error('облачная база недоступна:', e.message); await new Promise((r) => setTimeout(r, 2000)); }
@@ -183,6 +184,45 @@ function createSession(req, res, userKey, status, payload) {
   save();
   send(res, status, payload, { 'Set-Cookie': sessionCookie(req, token, SESSION_MS / 1000) });
 }
+// ---------- вложения: фото, видео, аудио ----------
+const MB = 1024 * 1024;
+const MEDIA = {
+  'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'image/gif': 'image',
+  'video/mp4': 'video', 'video/webm': 'video', 'video/quicktime': 'video', 'video/3gpp': 'video',
+  'audio/mpeg': 'audio', 'audio/mp4': 'audio', 'audio/aac': 'audio', 'audio/ogg': 'audio',
+  'audio/webm': 'audio', 'audio/wav': 'audio', 'audio/x-wav': 'audio', 'audio/x-m4a': 'audio', 'audio/flac': 'audio'
+};
+const MEDIA_LIMIT = { image: 8 * MB, audio: 15 * MB, video: 30 * MB };
+const MAX_TOTAL = (Number(process.env.MAX_UPLOAD_TOTAL_MB) || 500) * MB;
+function usedBytes() {
+  let n = 0;
+  for (const m of db.messages) if (m.file) n += m.file.size || 0;
+  for (const u of Object.values(db.uploads || {})) n += u.size || 0;
+  return n;
+}
+function fileOk(id) { return typeof id === 'string' && /^[0-9a-f]{32}$/.test(id); }
+function dropFile(id) { if (fileOk(id)) fs.unlink(path.join(UP_DIR, id), () => {}); }
+function looksRight(kind, mime, b) {
+  if (kind !== 'image') return b.length > 0;
+  if (mime === 'image/jpeg') return b[0] === 0xFF && b[1] === 0xD8;
+  if (mime === 'image/png') return b[0] === 0x89 && b[1] === 0x50;
+  if (mime === 'image/gif') return b.slice(0, 3).toString() === 'GIF';
+  if (mime === 'image/webp') return b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP';
+  return false;
+}
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0, tooBig = false; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > limit) tooBig = true; else chunks.push(c); });
+    req.on('end', () => (tooBig ? reject({ status: 413, msg: `Файл слишком большой (максимум ${Math.round(limit / MB)} МБ).` }) : resolve(Buffer.concat(chunks))));
+    req.on('error', () => reject({ status: 400, msg: 'Загрузка прервана.' }));
+  });
+}
+setInterval(() => {
+  const now = Date.now(); let ch = false;
+  for (const [id, u] of Object.entries(db.uploads || {})) if (now - u.ts > 3600 * 1000) { dropFile(id); delete db.uploads[id]; ch = true; }
+  if (ch) save();
+}, 10 * 60 * 1000).unref();
 const NAME_RE = /^[\p{L}\p{N}_-]{3,20}$/u;
 
 // Личный чат: id из двух ключей по алфавиту, например dm:anna:boris
@@ -301,6 +341,48 @@ async function handleApi(req, res, url) {
     return send(res, 200, { name: other.name });
   }
 
+  if (route === 'POST /api/upload') {
+    if (!allow('up:' + ukey, 12, 60 * 1000)) return send(res, 429, { error: 'Слишком много файлов. Подождите минуту.' });
+    const mime = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const kind = MEDIA[mime];
+    if (!kind) return send(res, 415, { error: 'Такой тип файла не поддерживается. Можно фото, видео и аудио.' });
+    const limit = MEDIA_LIMIT[kind];
+    if (Number(req.headers['content-length'] || 0) > limit) return send(res, 413, { error: `Файл слишком большой (максимум ${Math.round(limit / MB)} МБ).` });
+    if (usedBytes() > MAX_TOTAL) return send(res, 507, { error: 'Хранилище файлов заполнено.' });
+    const buf = await readBody(req, limit);
+    if (!looksRight(kind, mime, buf)) return send(res, 400, { error: 'Файл повреждён или не подходит.' });
+    const id = crypto.randomBytes(16).toString('hex');
+    await fs.promises.writeFile(path.join(UP_DIR, id), buf);
+    let name = 'file';
+    try { name = decodeURIComponent(String(req.headers['x-name'] || 'file')).replace(/[^\p{L}\p{N}._ -]/gu, '').slice(0, 60) || 'file'; } catch (e) { /* имя по умолчанию */ }
+    const w = Math.min(Math.max(parseInt(url.searchParams.get('w'), 10) || 0, 0), 10000);
+    const h = Math.min(Math.max(parseInt(url.searchParams.get('h'), 10) || 0, 0), 10000);
+    db.uploads[id] = { owner: ukey, ts: Date.now(), size: buf.length, mime, kind, name, w: kind === 'image' ? w : 0, h: kind === 'image' ? h : 0 };
+    save();
+    return send(res, 201, { id });
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/api/files/')) {
+    const id = url.pathname.slice('/api/files/'.length);
+    if (!fileOk(id)) return send(res, 404, { error: 'Не найдено.' });
+    const m = db.messages.find((x) => x.file && x.file.id === id);
+    if (!m || (m.ch.startsWith('dm:') && !m.ch.split(':').slice(1).includes(ukey))) return send(res, 404, { error: 'Не найдено.' });
+    const file = path.join(UP_DIR, id);
+    let st;
+    try { st = fs.statSync(file); } catch (e) { return send(res, 404, { error: 'Файл недоступен.' }); }
+    const head = { 'Content-Type': m.file.mime, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=86400', 'Content-Disposition': 'inline' };
+    const rg = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
+    if (rg && (rg[1] || rg[2])) {
+      let a = rg[1] === '' ? Math.max(st.size - Number(rg[2]), 0) : Number(rg[1]);
+      let z = rg[1] === '' || rg[2] === '' ? st.size - 1 : Math.min(Number(rg[2]), st.size - 1);
+      if (a > z || a >= st.size) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+      res.writeHead(206, Object.assign(head, { 'Content-Range': `bytes ${a}-${z}/${st.size}`, 'Content-Length': z - a + 1 }));
+      return fs.createReadStream(file, { start: a, end: z }).pipe(res);
+    }
+    res.writeHead(200, Object.assign(head, { 'Content-Length': st.size }));
+    return fs.createReadStream(file).pipe(res);
+  }
+
   if (route === 'GET /api/messages') {
     let channelId;
     const withName = url.searchParams.get('with');
@@ -324,7 +406,9 @@ async function handleApi(req, res, url) {
     if (!allow('msg:' + ukey, 20, 10 * 1000)) return send(res, 429, { error: 'Слишком быстро. Подождите немного.' });
     const b = await readJson(req);
     const text = String(b.text || '').trim();
-    if (!text || text.length > MAX_TEXT) return send(res, 400, { error: `Сообщение: от 1 до ${MAX_TEXT} символов.` });
+    const up = b.file ? db.uploads[String(b.file)] : null;
+    if (b.file && (!up || up.owner !== ukey)) return send(res, 400, { error: 'Файл не найден. Загрузите его заново.' });
+    if ((!text && !up) || text.length > MAX_TEXT) return send(res, 400, { error: `Сообщение: от 1 до ${MAX_TEXT} символов.` });
     let channelId, to = null, audience = null;
     if (b.to) {
       const okey = String(b.to).trim().toLowerCase();
@@ -341,8 +425,15 @@ async function handleApi(req, res, url) {
     }
     const m = { id: crypto.randomUUID(), ch: channelId, user, text, ts: Date.now() };
     if (to) m.to = to;
+    if (up) {
+      m.file = { id: String(b.file), kind: up.kind, mime: up.mime, size: up.size, name: up.name };
+      if (up.w && up.h) { m.file.w = up.w; m.file.h = up.h; }
+      delete db.uploads[String(b.file)];
+    }
     db.messages.push(m);
-    if (db.messages.length > MAX_MESSAGES) db.messages.splice(0, db.messages.length - MAX_MESSAGES);
+    if (db.messages.length > MAX_MESSAGES) {
+      for (const old of db.messages.splice(0, db.messages.length - MAX_MESSAGES)) if (old.file) dropFile(old.file.id);
+    }
     save();
     broadcast('message', m, audience);
     return send(res, 201, { message: m });
@@ -354,6 +445,7 @@ async function handleApi(req, res, url) {
     if (i < 0) return send(res, 404, { error: 'Сообщение не найдено.' });
     if (db.messages[i].user !== user) return send(res, 403, { error: 'Можно удалять только свои сообщения.' });
     const [m] = db.messages.splice(i, 1);
+    if (m.file) dropFile(m.file.id);
     save();
     broadcast('delete', { id: m.id, ch: m.ch }, m.ch.startsWith('dm:') ? m.ch.split(':').slice(1) : null);
     return send(res, 200, { ok: true });
@@ -403,7 +495,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    "default-src 'self'; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   let url;
   try { url = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(400); return res.end(); }
   try {

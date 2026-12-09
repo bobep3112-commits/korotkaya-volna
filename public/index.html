@@ -6,10 +6,10 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0A0A0A">
   <title>ВОВЕР</title>
-  <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
-  <link rel="manifest" href="/manifest.webmanifest?v=3">
-  <link rel="apple-touch-icon" href="/icon-192.png?v=3">
-  <link rel="stylesheet" href="/style.css?v=3">
+  <link rel="icon" href="/favicon.svg?v=4" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest?v=4">
+  <link rel="apple-touch-icon" href="/icon-192.png?v=4">
+  <link rel="stylesheet" href="/style.css?v=4">
 </head>
 <body>
   <section class="auth" id="auth" hidden>
@@ -73,7 +73,14 @@
       <button class="icon" id="emojiBtn" type="button" aria-label="Эмодзи" aria-expanded="false">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.6"/></svg>
       </button>
+      <button class="icon" id="fileBtn" type="button" aria-label="Прикрепить фото, видео или аудио">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-9 9a1.8 1.8 0 0 1-2.6-2.6l8.3-8.3"/></svg>
+      </button>
+      <input type="file" id="fileIn" accept="image/*,video/*,audio/*" hidden>
       <textarea id="msg" rows="1" maxlength="2000" enterkeyhint="send" aria-label="Сообщение" placeholder="Сообщение"></textarea>
+      <button class="icon" id="micBtn" type="button" aria-label="Записать голосовое сообщение">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+      </button>
       <button class="send" id="send" type="submit" aria-label="Отправить" disabled>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
       </button>
@@ -93,6 +100,6 @@
       <div class="sheet-actions" id="sheetActions"></div>
     </div>
   </div>
-  <script src="/app.js?v=3"></script>
+  <script src="/app.js?v=4"></script>
 </body>
 </html>

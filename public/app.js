@@ -69,6 +69,12 @@
       boot();
     });
   });
+  // ---------- установка как приложение ----------
+  var installEv = null;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEv = e; });
+  window.addEventListener('appinstalled', function () { installEv = null; });
+
   // ---------- сохранённые аккаунты на этом устройстве ----------
   var offerAfterLogin = false;
   function saved() { try { return JSON.parse(store('kv.accs') || '[]'); } catch (e) { return []; } }
@@ -123,6 +129,7 @@
       row.appendChild(rm);
       $('sheetList').appendChild(row);
     });
+    if (installEv) $('sheetActions').appendChild(btn('Установить приложение', 'ghost', function () { var e = installEv; installEv = null; closeSheet(); e.prompt(); }));
     if (!isSaved(me)) $('sheetActions').appendChild(btn('Сохранить этот аккаунт', 'ghost', offerSave));
     $('sheetActions').append(
       btn('Добавить аккаунт', 'primary', function () { closeSheet(); api('POST', '/api/logout').then(leaveChat); }),
@@ -188,7 +195,7 @@
   function updatePlaceholder() {
     var lock = cur.t === 'dm' && isBlocked(cur.id);
     $('msg').placeholder = lock ? 'Вы заблокировали ' + cur.id : cur.t === 'dm' ? 'Сообщение для ' + cur.id : 'Сообщение';
-    $('msg').disabled = lock; updateSend();
+    $('msg').disabled = lock; $('fileBtn').disabled = lock; $('micBtn').disabled = lock; updateSend();
     var bar = $('dmbar'); bar.hidden = cur.t !== 'dm';
     if (cur.t === 'dm') {
       $('dmbarName').textContent = '@' + cur.id;
@@ -295,6 +302,27 @@
   }
   function timeLabel(ts) { return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
 
+  function fileNode(f) {
+    var src = '/api/files/' + f.id;
+    var w = document.createElement('div'); w.className = 'att ' + f.kind;
+    var el;
+    if (f.kind === 'image') {
+      var link = document.createElement('a'); link.href = src; link.target = '_blank'; link.rel = 'noopener';
+      el = document.createElement('img'); el.src = src; el.alt = ''; el.loading = 'lazy';
+      if (f.w && f.h) { el.width = f.w; el.height = f.h; }
+      link.appendChild(el); w.appendChild(link);
+    } else if (f.kind === 'video') {
+      el = document.createElement('video'); el.src = src; el.controls = true; el.preload = 'metadata'; el.playsInline = true; w.appendChild(el);
+    } else {
+      el = document.createElement('audio'); el.src = src; el.controls = true; el.preload = 'none'; w.appendChild(el);
+    }
+    el.addEventListener('error', function () { w.className = 'att gone'; w.textContent = 'Файл недоступен (сервер мог перезапуститься)'; });
+    return w;
+  }
+  var pinned = false;
+  $('list').addEventListener('load', function () { if (pinned) $('list').scrollTop = $('list').scrollHeight; }, true);
+  $('list').addEventListener('loadedmetadata', function () { if (pinned) $('list').scrollTop = $('list').scrollHeight; }, true);
+  $('list').addEventListener('scroll', function () { var l = $('list'); pinned = l.scrollHeight - l.scrollTop - l.clientHeight < 140; }, { passive: true });
   function render() {
     var list = $('list');
     var instant = stickNext;
@@ -331,7 +359,8 @@
         who.style.setProperty('--c', color);
         bub.appendChild(who);
       }
-      var tx = document.createElement('div'); tx.className = 'txt'; tx.textContent = m.text; bub.appendChild(tx);
+      if (m.file) bub.appendChild(fileNode(m.file));
+      if (m.text) { var tx = document.createElement('div'); tx.className = 'txt'; tx.textContent = m.text; bub.appendChild(tx); }
       var meta = document.createElement('div'); meta.className = 'meta';
       if (mine) {
         var del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = 'Удалить';
@@ -350,7 +379,7 @@
       prev = m; prevDay = dk;
     });
     list.replaceChildren.apply(list, nodes);
-    fresh = {};
+    fresh = {}; pinned = stick;
     if (stick) { if (instant) list.scrollTop = list.scrollHeight; else list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }); }
   }
 
@@ -392,7 +421,7 @@
   $('msg').addEventListener('focus', function () { toggleEmoji(false); });
 
   // ---------- отправка ----------
-  function updateSend() { $('send').disabled = $('msg').disabled || !$('msg').value.trim(); }
+  function updateSend() { var has = !!$('msg').value.trim(); $('send').disabled = $('msg').disabled || !has; $('send').hidden = !has; $('micBtn').hidden = has; }
   function autosize() { var ta = $('msg'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; }
   function send() {
     var ta = $('msg'), text = ta.value.trim();
@@ -407,6 +436,90 @@
       setTimeout(function () { setStatus(''); }, 5000);
     });
   }
+  // ---------- фото, видео, аудио, голосовые ----------
+  var LIMITS = { image: 8, audio: 15, video: 30 };
+  var EXT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', '3gp': 'video/3gpp', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac' };
+  function mimeOf(file) {
+    var t = (file.type || '').toLowerCase();
+    if (t === 'audio/x-m4a') t = 'audio/mp4'; if (t === 'audio/x-wav') t = 'audio/wav';
+    if (t) return t;
+    return EXT[(file.name.split('.').pop() || '').toLowerCase()] || '';
+  }
+  function flash(text, isErr, ms) { setStatus(text, isErr); if (ms) setTimeout(function () { setStatus(''); }, ms); }
+  function upload(blob, mime, name, dims) {
+    return fetch('/api/upload' + (dims ? '?w=' + dims.w + '&h=' + dims.h : ''), {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': mime, 'X-Name': encodeURIComponent(name || 'file') }, body: blob
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d }; }); })
+      .catch(function () { return { ok: false, status: 0, data: { error: 'Нет связи с сервером.' } }; });
+  }
+  function postFile(blob, mime, name, dims) {
+    var caption = $('msg').value.trim();
+    flash('Отправляю файл…');
+    return upload(blob, mime, name, dims).then(function (r) {
+      if (r.status === 401) return leaveChat();
+      if (!r.ok) return flash((r.data && r.data.error) || 'Не удалось загрузить файл.', true, 6000);
+      var body = cur.t === 'ch' ? { ch: cur.id } : { to: cur.id };
+      body.text = caption; body.file = r.data.id;
+      return api('POST', '/api/messages', body).then(function (r2) {
+        if (!r2.ok) return flash((r2.data && r2.data.error) || 'Сообщение не отправлено.', true, 6000);
+        flash(''); $('msg').value = ''; autosize(); updateSend(); forceStick = true; addMessage(r2.data.message);
+      });
+    });
+  }
+  function prepImage(file) {
+    return new Promise(function (resolve) {
+      if (file.type === 'image/gif' || !window.createImageBitmap) return resolve({ blob: file, mime: mimeOf(file) });
+      createImageBitmap(file).then(function (bm) {
+        var s = Math.min(1, 1600 / Math.max(bm.width, bm.height));
+        var w = Math.round(bm.width * s), h = Math.round(bm.height * s);
+        var c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(bm, 0, 0, w, h);
+        c.toBlob(function (b) { resolve(b ? { blob: b, mime: 'image/jpeg', dims: { w: w, h: h } } : { blob: file, mime: mimeOf(file) }); }, 'image/jpeg', 0.82);
+      }).catch(function () { resolve({ blob: file, mime: mimeOf(file) }); });
+    });
+  }
+  $('fileBtn').addEventListener('click', function () {
+    if (rec) { rec.cancel = true; return stopRec(); }
+    $('fileIn').click();
+  });
+  $('fileIn').addEventListener('change', function () {
+    var file = this.files && this.files[0]; this.value = '';
+    if (!file) return;
+    var mime = mimeOf(file), kind = mime.split('/')[0];
+    if (!LIMITS[kind]) return flash('Можно отправлять только фото, видео и аудио.', true, 5000);
+    if (file.size > LIMITS[kind] * 1048576 && kind !== 'image') return flash('Файл слишком большой, максимум ' + LIMITS[kind] + ' МБ.', true, 5000);
+    if (kind === 'image') prepImage(file).then(function (p) { postFile(p.blob, p.mime, file.name, p.dims); });
+    else postFile(file, mime, file.name);
+  });
+  var rec = null;
+  function fmtT(ms) { var s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function recUi() {
+    $('micBtn').classList.toggle('rec', !!rec);
+    $('msg').disabled = !!rec || (cur.t === 'dm' && isBlocked(cur.id));
+    if (rec) flash('● Запись ' + fmtT(Date.now() - rec.t0) + '. Микрофон: отправить, скрепка: отмена');
+    else if ($('status').textContent.indexOf('● Запись') === 0) flash('');
+  }
+  function stopRec() { if (rec && rec.mr.state !== 'inactive') rec.mr.stop(); }
+  $('micBtn').addEventListener('click', function () {
+    if (rec) return stopRec();
+    if (!navigator.mediaDevices || !window.MediaRecorder) return flash('Запись звука не поддерживается в этом браузере.', true, 5000);
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].filter(function (t) { return MediaRecorder.isTypeSupported(t); })[0];
+      var mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined), chunks = [];
+      var r = rec = { mr: mr, t0: Date.now(), cancel: false, timer: null };
+      mr.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      mr.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); }); clearInterval(r.timer);
+        var long = Date.now() - r.t0; rec = null; recUi();
+        if (r.cancel || !chunks.length || long < 600) return;
+        var mime = (mr.mimeType || type || 'audio/webm').split(';')[0];
+        var ext = mime.indexOf('mp4') > 0 ? 'm4a' : mime.indexOf('ogg') > 0 ? 'ogg' : 'webm';
+        postFile(new Blob(chunks, { type: mime }), mime, 'voice.' + ext);
+      };
+      mr.start(); r.timer = setInterval(function () { if (Date.now() - r.t0 > 300000) stopRec(); else recUi(); }, 500); recUi();
+    }).catch(function () { flash('Нет доступа к микрофону. Разреши его в настройках браузера.', true, 6000); });
+  });
   $('form').addEventListener('submit', function (e) { e.preventDefault(); send(); });
   $('msg').addEventListener('input', function () { autosize(); updateSend(); });
   $('msg').addEventListener('keydown', function (e) {
