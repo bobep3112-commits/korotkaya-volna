@@ -108,7 +108,6 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .icon[aria-expanded="true"] { color: var(--accent); }
 .send { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; }
 .send:disabled { background: var(--raised); color: var(--muted); cursor: not-allowed; }
-@media (prefers-reduced-motion: no-preference) { .row { animation: in .16s ease-out; } @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } } }
 
 .me-chip { display: flex; align-items: center; gap: 8px; border: 1px solid var(--accent); border-radius: 999px; background: none; padding: 3px 12px 3px 3px; color: var(--accent); font-weight: 600; font-size: 13px; min-width: 0; }
 .me-chip .ava { width: 26px; height: 26px; font-size: 12px; }
@@ -141,11 +140,36 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .menu span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
 .menu.add { color: var(--accent); padding-inline: 6px; }
 .scrim { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .6); }
-.drawer { position: fixed; z-index: 45; top: 0; bottom: 0; left: 0; width: min(80vw, 320px); background: var(--surface); border-right: 1px solid var(--line); padding: calc(env(safe-area-inset-top, 0px) + 18px) 0 env(safe-area-inset-bottom, 0px); transform: translateX(-102%); visibility: hidden; transition: transform .2s ease, visibility 0s .2s; display: flex; flex-direction: column; }
-.drawer.open { transform: none; visibility: visible; transition: transform .2s ease; }
+.drawer { position: fixed; z-index: 45; top: 0; bottom: 0; left: 0; width: min(80vw, 320px); background: var(--surface); border-right: 1px solid var(--line); padding: calc(env(safe-area-inset-top, 0px) + 18px) 0 env(safe-area-inset-bottom, 0px); transform: translateX(-102%); visibility: hidden; transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility 0s .3s; display: flex; flex-direction: column; }
+.drawer.open { transform: none; visibility: visible; transition: transform .3s cubic-bezier(.2,.8,.2,1); }
 .drawer-head { padding: 0 22px 12px; color: var(--muted); font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; }
 .tabs { display: flex; flex-direction: column; overflow-y: auto; }
 .tab { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; border-left: 3px solid transparent; background: none; color: var(--muted); padding: 14px 22px 14px 19px; font-size: 18px; font-weight: 600; text-align: left; width: 100%; }
 .tab:hover { color: var(--fg); }
 .tab[aria-selected="true"] { color: var(--fg); border-left-color: var(--accent); background: var(--raised); }
 @media (prefers-reduced-motion: reduce) { .drawer, .drawer.open { transition: none; } }
+
+/* плавность */
+.list { transition: opacity .14s ease; }
+.list.swapping { opacity: 0; }
+.row.gone { opacity: 0; transform: scale(.9); transition: opacity .2s ease, transform .2s ease; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  button, input, textarea, .tab, .badge { transition: background-color .2s ease, color .2s ease, border-color .2s ease, opacity .2s ease, transform .15s ease; }
+  .send:not(:disabled):active, .icon:active, .menu:active, .acc:active { transform: scale(.9); }
+  .send:not(:disabled) { animation: pop .25s cubic-bezier(.2,.8,.2,1); }
+  .row.new .bubble { animation: msgIn .34s cubic-bezier(.2,.8,.2,1) both; transform-origin: 0 100%; }
+  .row.mine.new .bubble { transform-origin: 100% 100%; }
+  .row.new .ava { animation: fadeIn .3s ease both; }
+  .list.enter { animation: listIn .3s cubic-bezier(.2,.8,.2,1); }
+  .scrim:not([hidden]), .sheet:not([hidden]) { animation: fadeIn .22s ease; }
+  .sheet-card { animation: sheetUp .3s cubic-bezier(.2,.8,.2,1); }
+  .emoji:not([hidden]), .adddm:not([hidden]), .status:not([hidden]), .dmbar:not([hidden]) { animation: slideUp .24s cubic-bezier(.2,.8,.2,1); }
+  .app:not([hidden]), .auth:not([hidden]) { animation: fadeIn .35s ease; }
+  .badge { animation: pop .3s cubic-bezier(.2,.8,.2,1); }
+  @keyframes msgIn { from { opacity: 0; transform: translateY(14px) scale(.92); } to { opacity: 1; transform: none; } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes listIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes sheetUp { from { opacity: 0; transform: translateY(30px) scale(.97); } to { opacity: 1; transform: none; } }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes pop { from { transform: scale(.7); } 60% { transform: scale(1.08); } to { transform: none; } }
+}

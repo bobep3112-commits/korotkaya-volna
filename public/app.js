@@ -208,10 +208,11 @@
   });
   function select(c) {
     if (keyOf(c) === keyOf(cur) && msgs.length) return;
-    cur = c; unread[keyOf(c)] = 0; msgs = []; seen = {}; stickNext = true;
+    cur = c; unread[keyOf(c)] = 0; msgs = []; seen = {}; stickNext = true; fresh = {};
+    $('list').classList.add('swapping');
     store('kv.cur', JSON.stringify(c));
     $('addDmForm').hidden = true;
-    renderTabs(); updatePlaceholder(); render(); loadMessages();
+    renderTabs(); updatePlaceholder(); loadMessages();
   }
   $('addDmForm').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -229,15 +230,18 @@
   });
 
   // ---------- сообщения ----------
+  var fresh = {}, forceStick = false;
   function loadMessages() {
     var k = keyOf(cur);
     var url = cur.t === 'ch' ? '/api/messages?ch=' + cur.id : '/api/messages?with=' + encodeURIComponent(cur.id);
     api('GET', url).then(function (r) {
       if (r.status === 401) return leaveChat();
+      if (k === keyOf(cur)) $('list').classList.remove('swapping');
       if (!r.ok || k !== keyOf(cur)) return;
       msgs = r.data.messages.filter(vis); seen = {};
       msgs.forEach(function (m) { seen[m.id] = true; });
       stickNext = true; render();
+      var l = $('list'); l.classList.remove('enter'); void l.offsetWidth; l.classList.add('enter');
     });
   }
   function addMessage(m) {
@@ -252,7 +256,7 @@
       return;
     }
     if (seen[m.id]) return;
-    seen[m.id] = true; msgs.push(m); render();
+    seen[m.id] = true; fresh[m.id] = true; msgs.push(m); render();
   }
   function connect() {
     if (es) es.close();
@@ -293,8 +297,9 @@
 
   function render() {
     var list = $('list');
-    var stick = stickNext || (list.scrollHeight - list.scrollTop - list.clientHeight < 140);
-    stickNext = false;
+    var instant = stickNext;
+    var stick = stickNext || forceStick || (list.scrollHeight - list.scrollTop - list.clientHeight < 140);
+    stickNext = false; forceStick = false;
     var nodes = [];
     if (!msgs.length) {
       var e = document.createElement('div'); e.className = 'empty';
@@ -313,7 +318,7 @@
       var isLast = !(nx && nx.user === m.user && new Date(nx.ts).toDateString() === dk && (nx.ts - m.ts) < 5 * 60000);
       var color = colorFor(m.user);
       var row = document.createElement('div');
-      row.className = 'row' + (mine ? ' mine' : '') + (grouped ? '' : ' first');
+      row.className = 'row' + (mine ? ' mine' : '') + (grouped ? '' : ' first') + (fresh[m.id] ? ' new' : '');
       if (!mine) {
         var av = document.createElement('div'); av.className = 'ava' + (isLast ? '' : ' gap');
         av.style.setProperty('--c', color);
@@ -332,8 +337,9 @@
         var del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = 'Удалить';
         del.addEventListener('click', function (ev) {
           ev.stopPropagation();
+          row.classList.add('gone');
           api('DELETE', '/api/messages/' + encodeURIComponent(m.id)).then(function (r) {
-            if (!r.ok) setStatus((r.data && r.data.error) || 'Не удалось удалить.', true);
+            if (!r.ok) { row.classList.remove('gone'); setStatus((r.data && r.data.error) || 'Не удалось удалить.', true); }
           });
         });
         meta.appendChild(del);
@@ -344,7 +350,8 @@
       prev = m; prevDay = dk;
     });
     list.replaceChildren.apply(list, nodes);
-    if (stick) list.scrollTop = list.scrollHeight;
+    fresh = {};
+    if (stick) { if (instant) list.scrollTop = list.scrollHeight; else list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }); }
   }
 
   // ---------- эмодзи ----------
@@ -391,7 +398,7 @@
     var ta = $('msg'), text = ta.value.trim();
     if (!text) return;
     var body = cur.t === 'ch' ? { ch: cur.id, text: text } : { to: cur.id, text: text };
-    ta.value = ''; autosize(); updateSend(); stickNext = true;
+    ta.value = ''; autosize(); updateSend(); forceStick = true;
     api('POST', '/api/messages', body).then(function (r) {
       if (r.ok) { addMessage(r.data.message); return; }
       if (r.status === 401) return leaveChat();
