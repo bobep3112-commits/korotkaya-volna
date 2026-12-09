@@ -7,13 +7,15 @@
   <meta name="theme-color" content="#0A0A0A">
   <title>ВОВЕР</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <section class="auth" id="auth" hidden>
     <div class="auth-card">
       <div class="wordmark">
-        <svg class="wave" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5.4" r="3.6" fill="currentColor" stroke="none"/><circle cx="10.8" cy="5.4" r=".8" fill="#0A0A0A" stroke="none"/><circle cx="13.2" cy="5.4" r=".8" fill="#0A0A0A" stroke="none"/><path d="M3 18c2.2-.2 2.2-5 4.6-5 1.8 0 2.2 8 4.4 8s2.6-8 4.4-8c2.4 0 2.4 4.8 4.6 5"/></svg>
+        <svg class="wave" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="4" fill="currentColor" stroke="none"/><ellipse cx="10.6" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><ellipse cx="13.4" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><path stroke-width="2.8" d="M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 17.5 21 17.5"/></svg>
         <h1>ВОВЕР</h1>
       </div>
       <div class="seg" role="tablist" aria-label="Вход или регистрация">
@@ -35,23 +37,32 @@
   <div class="app" id="app" hidden>
     <header class="top">
       <div class="wordmark small">
-        <svg class="wave" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5.4" r="3.6" fill="currentColor" stroke="none"/><circle cx="10.8" cy="5.4" r=".8" fill="#0A0A0A" stroke="none"/><circle cx="13.2" cy="5.4" r=".8" fill="#0A0A0A" stroke="none"/><path d="M3 18c2.2-.2 2.2-5 4.6-5 1.8 0 2.2 8 4.4 8s2.6-8 4.4-8c2.4 0 2.4 4.8 4.6 5"/></svg>
+        <svg class="wave" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="4" fill="currentColor" stroke="none"/><ellipse cx="10.6" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><ellipse cx="13.4" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><path stroke-width="2.8" d="M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 17.5 21 17.5"/></svg>
         <h1>ВОВЕР</h1>
       </div>
       <button type="button" class="me-chip" id="logout" title="Сменить аккаунт" aria-label="Сменить аккаунт"><span class="ava" id="meAva"></span><span id="meName"></span></button>
     </header>
 
-    <nav class="tabs" id="tabs" role="tablist" aria-label="Чаты"></nav>
 
+    <div class="chatrow">
+      <button type="button" class="menu" id="menuBtn" aria-label="Список чатов" aria-expanded="false">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        <span id="curName"></span>
+      </button>
+      <button type="button" class="menu add" id="addBtn" aria-label="Новый личный чат">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="3.6"/><path d="M3.5 20c.5-3.6 3.2-5.6 6.5-5.6 1.2 0 2.3.3 3.2.8M18 14v6M15 17h6"/></svg>
+      </button>
+    </div>
     <form class="adddm" id="addDmForm" hidden>
       <label for="dmName" class="sr">Ник собеседника</label>
       <input id="dmName" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="21" placeholder="Ник собеседника">
       <button type="submit" class="primary small" id="dmGo">Начать чат</button>
       <p class="error" id="dmError" role="alert" hidden></p>
     </form>
-
+    <div class="dmbar" id="dmbar" hidden><span id="dmbarName"></span><button type="button" class="dmbtn" id="blockBtn">Заблокировать</button></div>
     <div class="status" id="status" role="status" hidden></div>
     <main class="list" id="list" aria-live="polite"></main>
+
 
     <section class="emoji" id="emoji" hidden aria-label="Эмодзи">
       <div class="emoji-cats" id="emojiCats" role="tablist"></div>
@@ -68,6 +79,12 @@
       </button>
     </form>
   </div>
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="drawer" id="drawer" aria-label="Чаты" aria-hidden="true">
+    <div class="drawer-head"><span>Чаты</span></div>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Чаты"></nav>
+  </aside>
+
   <div class="sheet" id="sheet" hidden>
     <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
       <h2 id="sheetTitle"></h2>

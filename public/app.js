@@ -18,6 +18,9 @@
   var me = null, dms = [], cur = { t: 'ch', id: 'general' }, msgs = [], seen = {}, unread = {};
   var es = null, hadOpen = false, stickNext = true, mode = 'login', emojiCat = 0;
 
+  var blocked = [];
+  function isBlocked(n) { return blocked.indexOf(String(n).toLowerCase()) >= 0; }
+  function vis(m) { return m.ch.indexOf('dm:') === 0 || !isBlocked(m.user); }
   function keyOf(c) { return c.t + ':' + c.id; }
   function msgKey(m) {
     if (m.ch.indexOf('dm:') === 0) return 'dm:' + (m.user === me ? m.to : m.user);
@@ -130,7 +133,7 @@
   function showAuth() { $('app').hidden = true; $('auth').hidden = false; $('username').focus(); }
   function leaveChat() {
     if (es) { es.close(); es = null; }
-    me = null; dms = []; msgs = []; seen = {}; unread = {}; hadOpen = false;
+    me = null; blocked = []; dms = []; msgs = []; seen = {}; unread = {}; hadOpen = false;
     cur = { t: 'ch', id: 'general' };
     $('emoji').hidden = true; $('addDmForm').hidden = true;
     showAuth();
@@ -138,7 +141,7 @@
   function boot() {
     api('GET', '/api/me').then(function (r) {
       if (!r.ok) return showAuth();
-      me = r.data.user; dms = r.data.dms || [];
+      me = r.data.user; dms = r.data.dms || []; blocked = (r.data.blocked || []).map(function (n) { return n.toLowerCase(); });
       var saved = null;
       try { saved = JSON.parse(store('kv.cur') || 'null'); } catch (e) {}
       if (saved && ((saved.t === 'ch' && CHANNELS.some(function (c) { return c.id === saved.id; })) || (saved.t === 'dm' && dms.indexOf(saved.id) >= 0))) cur = saved;
@@ -157,27 +160,52 @@
     b.appendChild(document.createTextNode(label));
     var n = unread[keyOf(c)];
     if (n) { var s = document.createElement('span'); s.className = 'badge'; s.textContent = n > 99 ? '99+' : n; b.appendChild(s); }
-    b.addEventListener('click', function () { select(c); });
+    b.addEventListener('click', function () { closeDrawer(); select(c); });
     return b;
   }
+  function openDrawer() { $('drawer').classList.add('open'); $('drawer').setAttribute('aria-hidden', 'false'); $('scrim').hidden = false; $('menuBtn').setAttribute('aria-expanded', 'true'); }
+  function closeDrawer() { $('drawer').classList.remove('open'); $('drawer').setAttribute('aria-hidden', 'true'); $('scrim').hidden = true; $('menuBtn').setAttribute('aria-expanded', 'false'); }
+  $('menuBtn').addEventListener('click', openDrawer);
+  $('scrim').addEventListener('click', closeDrawer);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDrawer(); });
+  $('addBtn').addEventListener('click', function () {
+    var f = $('addDmForm'); f.hidden = !f.hidden; $('dmError').hidden = true;
+    if (!f.hidden) $('dmName').focus();
+  });
+  (function () { // свайп от левого края открывает список
+    var x0 = null, y0 = 0;
+    document.addEventListener('touchstart', function (e) { var t = e.touches[0]; x0 = t.clientX < 28 ? t.clientX : null; y0 = t.clientY; }, { passive: true });
+    document.addEventListener('touchmove', function (e) { if (x0 === null) return; var t = e.touches[0]; if (t.clientX - x0 > 50 && Math.abs(t.clientY - y0) < 40) { x0 = null; if (me) openDrawer(); } }, { passive: true });
+  })();
   function renderTabs() {
     var nav = $('tabs'); nav.replaceChildren();
     CHANNELS.forEach(function (c) { nav.appendChild(tab({ t: 'ch', id: c.id }, c.name)); });
     dms.forEach(function (n) { nav.appendChild(tab({ t: 'dm', id: n }, '@' + n)); });
-    var p = document.createElement('button');
-    p.type = 'button'; p.className = 'tab plus'; p.setAttribute('aria-label', 'Новый личный чат');
-    p.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="8" r="3.6"/><path d="M3.5 20c.5-3.6 3.2-5.6 6.5-5.6 1.2 0 2.300.3 3.200.8M18 14v6M15 17h6"/></svg>';
-    p.addEventListener('click', function () {
-      var f = $('addDmForm'); f.hidden = !f.hidden; $('dmError').hidden = true;
-      if (!f.hidden) $('dmName').focus();
-    });
-    nav.appendChild(p);
+    $('curName').textContent = cur.t === 'dm' ? '@' + cur.id : (CHANNELS.filter(function (c) { return c.id === cur.id; })[0] || { name: '' }).name;
     var active = nav.querySelector('[aria-selected="true"]');
     if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function updatePlaceholder() {
-    $('msg').placeholder = cur.t === 'dm' ? 'Сообщение для ' + cur.id : 'Сообщение';
+    var lock = cur.t === 'dm' && isBlocked(cur.id);
+    $('msg').placeholder = lock ? 'Вы заблокировали ' + cur.id : cur.t === 'dm' ? 'Сообщение для ' + cur.id : 'Сообщение';
+    $('msg').disabled = lock; updateSend();
+    var bar = $('dmbar'); bar.hidden = cur.t !== 'dm';
+    if (cur.t === 'dm') {
+      $('dmbarName').textContent = '@' + cur.id;
+      var b = $('blockBtn'); b.textContent = lock ? 'Разблокировать' : 'Заблокировать'; b.className = 'dmbtn' + (lock ? ' on' : ''); armed = false;
+    }
   }
+  var armed = false, armTimer = null;
+  $('blockBtn').addEventListener('click', function () {
+    var n = cur.id, lock = isBlocked(n);
+    if (!lock && !armed) { armed = true; $('blockBtn').textContent = 'Точно заблокировать?'; clearTimeout(armTimer); armTimer = setTimeout(updatePlaceholder, 4000); return; }
+    api('POST', lock ? '/api/unblock' : '/api/block', { name: n }).then(function (r) {
+      if (!r.ok) return;
+      blocked = blocked.filter(function (x) { return x !== n.toLowerCase(); });
+      if (!lock) blocked.push(n.toLowerCase());
+      updatePlaceholder(); loadMessages();
+    });
+  });
   function select(c) {
     if (keyOf(c) === keyOf(cur) && msgs.length) return;
     cur = c; unread[keyOf(c)] = 0; msgs = []; seen = {}; stickNext = true;
@@ -207,12 +235,13 @@
     api('GET', url).then(function (r) {
       if (r.status === 401) return leaveChat();
       if (!r.ok || k !== keyOf(cur)) return;
-      msgs = r.data.messages; seen = {};
+      msgs = r.data.messages.filter(vis); seen = {};
       msgs.forEach(function (m) { seen[m.id] = true; });
       stickNext = true; render();
     });
   }
   function addMessage(m) {
+    if (!vis(m)) return;
     var k = msgKey(m);
     if (k.indexOf('dm:') === 0) {
       var peer = k.slice(3);
@@ -356,7 +385,7 @@
   $('msg').addEventListener('focus', function () { toggleEmoji(false); });
 
   // ---------- отправка ----------
-  function updateSend() { $('send').disabled = !$('msg').value.trim(); }
+  function updateSend() { $('send').disabled = $('msg').disabled || !$('msg').value.trim(); }
   function autosize() { var ta = $('msg'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 140) + 'px'; }
   function send() {
     var ta = $('msg'), text = ta.value.trim();

@@ -15,7 +15,13 @@ const BAK_FILE = DB_FILE + '.bak';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const CHANNELS = ['general', 'ideas', 'offtop'];
-const MAX_MESSAGES = 10000;
+// Облачное хранилище (необязательно): бесплатная база Upstash Redis через REST.
+// Нужно на хостингах, где файлы пропадают при перезапуске (Render Free и т.п.).
+const REMOTE_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, '');
+const REMOTE_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const REMOTE = !!(REMOTE_URL && REMOTE_TOKEN);
+const REMOTE_KEY = 'kv-db';
+const MAX_MESSAGES = REMOTE ? 3000 : 10000;
 const MAX_TEXT = 2000;
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 
@@ -44,9 +50,59 @@ function save() {
     }
     fs.renameSync(tmp, DB_FILE);
   } catch (e) { console.error('не удалось сохранить базу:', e); }
+  schedulePush();
+}
+async function remoteCmd(cmd) {
+  const r = await fetch(REMOTE_URL, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + REMOTE_TOKEN, 'Content-Type': 'application/json' },
+    body: JSON.stringify(cmd), signal: AbortSignal.timeout(8000)
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+  return d.result;
+}
+let dirty = false, pushing = false, pushTimer = null;
+function schedulePush(delay) {
+  if (!REMOTE) return;
+  dirty = true;
+  if (!pushTimer) pushTimer = setTimeout(() => { pushTimer = null; pushRemote(); }, delay || 1500);
+}
+async function pushRemote() {
+  if (!REMOTE || pushing || !dirty) return;
+  pushing = true; dirty = false;
+  try {
+    const now = Date.now();
+    const sessions = {};
+    for (const [k, v] of Object.entries(db.sessions)) if (v.exp > now) sessions[k] = v;
+    await remoteCmd(['SET', REMOTE_KEY, JSON.stringify(Object.assign({}, db, { sessions }))]);
+  } catch (e) {
+    console.error('облачная база: не удалось записать:', e.message);
+    dirty = true; schedulePush(10000);
+  } finally {
+    pushing = false;
+    if (dirty && !pushTimer) schedulePush();
+  }
+}
+async function flush() {
+  const t = Date.now();
+  while (pushing && Date.now() - t < 4000) await new Promise((r) => setTimeout(r, 50));
+  dirty = true; await pushRemote();
+}
+// Если облачная база настроена, но недоступна, лучше не стартовать: иначе пустая локальная база перезапишет облачную.
+async function init() {
+  if (!REMOTE) return;
+  for (let i = 0; i < 4; i++) {
+    try {
+      const v = await remoteCmd(['GET', REMOTE_KEY]);
+      if (v) { db = Object.assign({ users: {}, sessions: {}, messages: [] }, JSON.parse(v)); console.log('База загружена из облака.'); }
+      else if (Object.keys(db.users).length) { dirty = true; await pushRemote(); console.log('Локальная база отправлена в облако.'); }
+      return;
+    } catch (e) { console.error('облачная база недоступна:', e.message); await new Promise((r) => setTimeout(r, 2000)); }
+  }
+  console.error('Не удалось подключиться к облачной базе, выключаюсь.'); process.exit(1);
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.on(sig, () => { save(); process.exit(0); });
+  process.on(sig, async () => { save(); try { await flush(); } catch (e) { /* ничего */ } process.exit(0); });
 }
 
 // ---------- лимиты запросов ----------
@@ -186,6 +242,8 @@ async function handleApi(req, res, url) {
     return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(req, '', 0) });
   }
 
+  if (route === 'GET /api/health') return send(res, 200, { ok: true, cloud: REMOTE });
+
   // Сохранённые аккаунты: отдельный токен устройства, вход по нему без пароля.
   if (route === 'POST /api/token-login') {
     if (!allow('tok:' + ip, 30, 60 * 1000)) return send(res, 429, { error: 'Слишком много попыток.' });
@@ -215,7 +273,19 @@ async function handleApi(req, res, url) {
 
   if (route === 'GET /api/me') {
     const dms = (me.dms || []).map((k) => db.users[k] && db.users[k].name).filter(Boolean);
-    return send(res, 200, { user, channels: CHANNELS, dms });
+    const blocked = (me.blocked || []).map((k) => db.users[k] && db.users[k].name).filter(Boolean);
+    return send(res, 200, { user, channels: CHANNELS, dms, blocked });
+  }
+
+  if (route === 'POST /api/block' || route === 'POST /api/unblock') {
+    const b = await readJson(req);
+    const okey = String(b.name || '').trim().replace(/^@/, '').toLowerCase();
+    if (!db.users[okey] || okey === ukey) return send(res, 400, { error: 'Нельзя.' });
+    const set = new Set(me.blocked || []);
+    if (route === 'POST /api/block') set.add(okey); else set.delete(okey);
+    me.blocked = [...set];
+    save();
+    return send(res, 200, { ok: true });
   }
 
   // Добавить личный чат по нику
@@ -261,6 +331,8 @@ async function handleApi(req, res, url) {
       const other = db.users[okey];
       if (!other) return send(res, 404, { error: 'Пользователь не найден.' });
       if (okey === ukey) return send(res, 400, { error: 'Нельзя писать самому себе.' });
+      if ((other.blocked || []).includes(ukey)) return send(res, 403, { error: 'Этот пользователь вас заблокировал.' });
+      if ((me.blocked || []).includes(okey)) return send(res, 403, { error: 'Вы заблокировали этого пользователя. Разблокируйте его, чтобы писать.' });
       channelId = dmId(ukey, okey); to = other.name; audience = [ukey, okey];
       addDm(ukey, okey); addDm(okey, ukey);
     } else {
@@ -306,7 +378,7 @@ async function handleApi(req, res, url) {
 // ---------- статические файлы ----------
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json',
   '.ico': 'image/x-icon', '.json': 'application/json; charset=utf-8'
 };
 function serveStatic(req, res, url) {
@@ -343,4 +415,4 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, { error: 'Ошибка сервера.' });
   }
 });
-server.listen(PORT, HOST, () => console.log(`Короткая волна: http://localhost:${PORT}`));
+init().then(() => server.listen(PORT, HOST, () => console.log(`ВОВЕР: http://localhost:${PORT}`)));
