@@ -241,3 +241,42 @@ input::placeholder, textarea::placeholder { color: var(--muted); }
 .composer textarea { scrollbar-width: none; overflow-wrap: anywhere; }
 .composer textarea::-webkit-scrollbar { display: none; }
 .composer textarea::placeholder { white-space: nowrap; }
+
+/* --- v5: поддержка, тарифы, реакции, отмена удаления, шапка --- */
+.top-r { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bell { position: relative; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: none; color: var(--accent); padding: 0; }
+.bell-badge { position: absolute; top: -3px; right: -3px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.wave .hat, .ny .wave .hat { display: none; }
+.ny .wave .hat { display: inline; }
+.rxs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.rx { border: 1px solid var(--line); background: rgba(127,127,127,.15); color: inherit; border-radius: 999px; padding: 1px 8px; font-size: 13px; }
+.rx.mine { border-color: var(--accent); background: rgba(127,219,255,.2); }
+.rbar { display: none; gap: 2px; margin-top: 6px; padding: 3px; border-radius: 999px; background: var(--raised); width: max-content; max-width: 100%; flex-wrap: wrap; }
+.row.sel .rbar { display: flex; }
+.rbar button { border: 0; background: none; font-size: 20px; padding: 3px 5px; border-radius: 50%; line-height: 1; }
+.rbar button:active { background: var(--line); }
+.row.pending .bubble.pend { background: var(--raised); color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 12px; }
+.undo { border: 0; background: none; color: var(--accent); font-weight: 650; text-decoration: underline; padding: 0; font-size: 13px; }
+.plan { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 1px solid var(--line); background: none; color: var(--fg); border-radius: 14px; padding: 13px 14px; font-size: 15px; }
+.plan .pp { color: var(--accent); font-weight: 650; }
+.hint.ok { color: var(--accent); }
+.set-row.col { flex-direction: column; align-items: flex-start; }
+.muted { color: var(--muted); font-size: 13px; }
+.sheet-card textarea, .sheet-card select { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: inherit; }
+.tks { display: flex; flex-direction: column; gap: 8px; }
+.tk { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; }
+.tk.open { border-color: var(--accent); }
+.tk-h { font-size: 12px; color: var(--muted); }
+.tk-t { margin: 4px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tk-s { font-size: 12px; font-weight: 650; color: var(--muted); }
+.tk-s.granted, .tk-s.done { color: var(--accent); }
+.tk-s.rejected { color: var(--danger); }
+.tk-a { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .emoji-grid.enter { animation: gridIn .25s ease; }
+  @keyframes gridIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .emoji-grid button.pop { animation: pop .3s ease; }
+  #emojiCats button { transition: background .2s, transform .2s, opacity .2s; }
+  #emojiCats button[aria-selected="true"] { transform: scale(1.15); }
+  .rbar { animation: pop .18s ease; }
+}

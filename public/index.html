@@ -6,16 +6,16 @@
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0A0A0A">
   <title>ВОВЕР</title>
-  <link rel="icon" href="/favicon.svg?v=4" type="image/svg+xml">
-  <link rel="manifest" href="/manifest.webmanifest?v=4">
-  <link rel="apple-touch-icon" href="/icon-192.png?v=4">
-  <link rel="stylesheet" href="/style.css?v=4">
+  <link rel="icon" href="/favicon.svg?v=5" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest?v=5">
+  <link rel="apple-touch-icon" href="/icon-192.png?v=5">
+  <link rel="stylesheet" href="/style.css?v=5">
 </head>
 <body>
   <section class="auth" id="auth" hidden>
     <div class="auth-card">
       <div class="wordmark">
-        <svg class="wave" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="4" fill="currentColor" stroke="none"/><ellipse cx="10.6" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><ellipse cx="13.4" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><path stroke-width="2.8" d="M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 17.5 21 17.5"/></svg>
+        <svg class="wave" width="28" height="28" viewBox="-1 -4 26 28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="4" fill="currentColor" stroke="none"/><ellipse cx="10.6" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><ellipse cx="13.4" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><path stroke-width="2.8" d="M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 17.5 21 17.5"/><g class="hat" stroke="none"><path d="M8 3.1Q9.4-1.4 15.2-2.4Q15 .6 16 3.1Z" fill="#E5484D"/><rect x="7.3" y="2.7" width="9.4" height="1.7" rx=".85" fill="#fff"/><circle cx="15.4" cy="-2.3" r="1.2" fill="#fff"/></g></svg>
         <h1>ВОВЕР</h1>
       </div>
       <div class="seg" role="tablist" aria-label="Вход или регистрация">
@@ -46,10 +46,10 @@
   <div class="app" id="app" hidden>
     <header class="top">
       <div class="wordmark small">
-        <svg class="wave" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="4" fill="currentColor" stroke="none"/><ellipse cx="10.6" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><ellipse cx="13.4" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><path stroke-width="2.8" d="M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 17.5 21 17.5"/></svg>
+        <svg class="wave" width="20" height="20" viewBox="-1 -4 26 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="4" fill="currentColor" stroke="none"/><ellipse cx="10.6" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><ellipse cx="13.4" cy="4.8" rx=".8" ry="1.2" fill="#0A0A0A" stroke="none"/><path stroke-width="2.8" d="M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 17.5 21 17.5"/><g class="hat" stroke="none"><path d="M8 3.1Q9.4-1.4 15.2-2.4Q15 .6 16 3.1Z" fill="#E5484D"/><rect x="7.3" y="2.7" width="9.4" height="1.7" rx=".85" fill="#fff"/><circle cx="15.4" cy="-2.3" r="1.2" fill="#fff"/></g></svg>
         <h1>ВОВЕР</h1>
       </div>
-      <button type="button" class="me-chip" id="logout" title="Сменить аккаунт" aria-label="Сменить аккаунт"><span class="ava" id="meAva"></span><span id="meName"></span></button>
+      <div class="top-r"><button type="button" class="bell" id="bellBtn" aria-label="Поддержка и заявки"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="bell-badge" id="bellBadge" hidden></span></button><button type="button" class="me-chip" id="logout" title="Сменить аккаунт" aria-label="Сменить аккаунт"><span class="ava" id="meAva"></span><span id="meName"></span></button></div>
     </header>
 
 
@@ -111,6 +111,6 @@
       <div class="sheet-actions" id="sheetActions"></div>
     </div>
   </div>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

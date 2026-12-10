@@ -1,5 +1,5 @@
 // Служебный скрипт приложения: оболочка работает быстро, данные всегда берутся с сервера.
-var CACHE = 'vover-v4';
+var CACHE = 'vover-v5';
 var SHELL = ['/', '/style.css?v=4', '/app.js?v=4', '/favicon.svg?v=4', '/icon-192.png?v=4'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));

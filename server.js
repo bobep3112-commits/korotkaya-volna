@@ -28,7 +28,7 @@ const SESSION_MS = 30 * 24 * 3600 * 1000;
 // ---------- хранилище: один JSON-файл ----------
 const UP_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UP_DIR, { recursive: true });
-let db = { users: {}, sessions: {}, messages: [], uploads: {}, stickers: {} };
+let db = { users: {}, sessions: {}, messages: [], uploads: {}, stickers: {}, tickets: [] };
 function loadFrom(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
 try {
   db = Object.assign(db, loadFrom(DB_FILE));
@@ -95,7 +95,7 @@ async function init() {
   for (let i = 0; i < 4; i++) {
     try {
       const v = await remoteCmd(['GET', REMOTE_KEY]);
-      if (v) { db = Object.assign({ users: {}, sessions: {}, messages: [], uploads: {}, stickers: {} }, JSON.parse(v)); console.log('База загружена из облака.'); }
+      if (v) { db = Object.assign({ users: {}, sessions: {}, messages: [], uploads: {}, stickers: {}, tickets: [] }, JSON.parse(v)); console.log('База загружена из облака.'); }
       else if (Object.keys(db.users).length) { dirty = true; await pushRemote(); console.log('Локальная база отправлена в облако.'); }
       return;
     } catch (e) { console.error('облачная база недоступна:', e.message); await new Promise((r) => setTimeout(r, 2000)); }
@@ -191,7 +191,40 @@ const DONATE_URL = /^https:\/\//.test(process.env.DONATE_URL || '') ? process.en
 const THEMES = ['cyan', 'orange', 'red', 'blue', 'green', 'purple', 'pink', 'yellow', 'white'];
 const isOwner = (k) => k === OWNER_KEY;
 const isAdmin = (k) => isOwner(k) || !!(db.users[k] && db.users[k].admin);
-const isPremium = (k) => isAdmin(k) || !!(db.users[k] && db.users[k].premium);
+// Премиум временный: тарифы по дням, «навсегда» хранится как -1.
+const PLANS = { week: { name: 'Неделя', days: 7 }, month: { name: 'Месяц', days: 30 }, quarter: { name: '3 месяца', days: 90 }, year: { name: 'Год', days: 365 }, forever: { name: 'Навсегда', days: 0 } };
+const PRICES = {};
+for (const part of String(process.env.PRICES || '').split(',')) { const [k, v] = part.split('='); if (k && v && PLANS[k.trim()]) PRICES[k.trim()] = v.trim(); }
+const CURRENCY = process.env.CURRENCY || '₽';
+function premiumActive(u) { return !!u && (u.premium === true || u.premiumUntil === -1 || u.premiumUntil > Date.now()); }
+const isPremium = (k) => isAdmin(k) || premiumActive(db.users[k]);
+function grantPlan(u, plan, byName) {
+  const p = PLANS[plan], now = Date.now();
+  if (p.days === 0 || u.premiumUntil === -1 || u.premium === true) u.premiumUntil = -1;
+  else u.premiumUntil = (u.premiumUntil > now ? u.premiumUntil : now) + p.days * 86400000;
+  u.premium = false; u.premiumBy = byName; u.premiumPlan = plan; u.premiumSince = now;
+}
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '👎', '🙏'];
+const adminKeys = () => Object.keys(db.users).filter(isAdmin);
+function view(m, viewer) {
+  let o = m;
+  if (m.reacts) { const r = {}; for (const [e, keys] of Object.entries(m.reacts)) r[e] = keys.map((k) => (db.users[k] ? db.users[k].name : k)); o = Object.assign({}, o, { reacts: r }); }
+  if (m.delAt) { o = Object.assign({}, o); delete o.delAt; delete o.delBy; if (viewer && m.delBy === viewer) o.pending = m.delAt; }
+  return o;
+}
+const timers = new Map();
+function commitDelete(id) {
+  timers.delete(id);
+  const i = db.messages.findIndex((x) => x.id === id);
+  if (i < 0 || !db.messages[i].delAt) return;
+  const [m] = db.messages.splice(i, 1);
+  if (m.file) releaseFile(m.file.id);
+  save();
+  broadcast('delete', { id: m.id, ch: m.ch }, m.ch.startsWith('dm:') ? m.ch.split(':').slice(1) : null);
+}
+function resumeDeletes() {
+  for (const m of db.messages.slice()) if (m.delAt) { if (timers.has(m.id)) continue; timers.set(m.id, setTimeout(() => commitDelete(m.id), Math.max(m.delAt - Date.now(), 0))); }
+}
 const STICKERS = new Set(['img-vas', 'bye', 'cry', 'shy', 'gift', 'hi', 'love', 'laugh', 'cool', 'wow', 'sleep', 'sad', 'angry', 'cheer', 'ok', 'think', 'party']);
 const MB = 1024 * 1024;
 const MEDIA = {
@@ -335,9 +368,74 @@ async function handleApi(req, res, url) {
     return send(res, 200, {
       user, channels: CHANNELS, dms, blocked,
       role: isOwner(ukey) ? 'owner' : isAdmin(ukey) ? 'admin' : 'user',
-      premium: isPremium(ukey), badgeOff: !!me.badgeOff, theme: me.theme || 'cyan',
+      premium: isPremium(ukey), badgeOff: !!me.badgeOff, theme: isPremium(ukey) ? (me.theme || 'cyan') : 'cyan',
+      premiumInfo: { until: premiumActive(me) ? (me.premiumUntil > 0 ? me.premiumUntil : -1) : 0, by: me.premiumBy || '', plan: me.premiumPlan || '', auto: isAdmin(ukey) },
+      plans: Object.entries(PLANS).map(([id, p]) => ({ id, name: p.name, days: p.days, price: PRICES[id] || '' })), currency: CURRENCY,
+      openTickets: isAdmin(ukey) ? db.tickets.filter((t) => t.status === 'open').length : 0,
       donate: DONATE_URL, ownerName: owner ? owner.name : OWNER_KEY
     });
+  }
+
+  if (route === 'POST /api/tickets') {
+    if (!allow('tk:' + ukey, 6, 10 * 60 * 1000)) return send(res, 429, { error: 'Слишком много заявок. Подождите немного.' });
+    const b = await readJson(req);
+    const type = b.type === 'premium' ? 'premium' : 'support';
+    const text = String(b.text || '').trim().slice(0, 500);
+    if (type === 'support' && !text) return send(res, 400, { error: 'Напишите, что случилось.' });
+    if (type === 'premium' && !PLANS[b.plan]) return send(res, 400, { error: 'Выберите тариф.' });
+    if (db.tickets.filter((t) => t.user === user && t.status === 'open').length >= 3) return send(res, 400, { error: 'У вас уже 3 открытые заявки. Дождитесь ответа.' });
+    const t = { id: crypto.randomUUID(), user, type, plan: type === 'premium' ? b.plan : '', text, ts: Date.now(), status: 'open' };
+    db.tickets.push(t);
+    if (db.tickets.length > 500) db.tickets.splice(0, db.tickets.length - 500);
+    save(); broadcast('tickets', {}, adminKeys());
+    return send(res, 201, { ok: true });
+  }
+  if (route === 'GET /api/tickets') {
+    const all = isAdmin(ukey);
+    const list = db.tickets.filter((t) => all || t.user === user).slice().reverse();
+    list.sort((a, b) => (a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1));
+    return send(res, 200, { tickets: list.slice(0, 100).map((t) => Object.assign({}, t, { planName: t.plan && PLANS[t.plan] ? PLANS[t.plan].name : '' })) });
+  }
+  if (req.method === 'POST' && /^\/api\/tickets\/[0-9a-f-]{36}\/resolve$/.test(url.pathname)) {
+    if (!isAdmin(ukey)) return send(res, 403, { error: 'Нет прав.' });
+    const t = db.tickets.find((x) => x.id === url.pathname.split('/')[3]);
+    if (!t) return send(res, 404, { error: 'Заявка не найдена.' });
+    if (t.status !== 'open') return send(res, 400, { error: 'Заявка уже закрыта.' });
+    const b = await readJson(req);
+    const action = ['grant', 'done', 'reject'].includes(b.action) ? b.action : 'done';
+    if (action === 'grant') {
+      const tk = t.user.toLowerCase(), target = db.users[tk];
+      if (t.type !== 'premium' || !PLANS[t.plan] || !target) return send(res, 400, { error: 'Эту заявку нельзя выдать.' });
+      grantPlan(target, t.plan, user);
+      t.status = 'granted';
+    } else t.status = action === 'reject' ? 'rejected' : 'done';
+    t.by = user; t.doneTs = Date.now();
+    save(); broadcast('tickets', {}, adminKeys());
+    if (action === 'grant') broadcast('profiles', {});
+    return send(res, 200, { ok: true });
+  }
+
+  if (req.method === 'POST' && /^\/api\/messages\/[^/]+\/react$/.test(url.pathname)) {
+    const m = db.messages.find((x) => x.id === decodeURIComponent(url.pathname.split('/')[3]));
+    if (!m || (m.ch.startsWith('dm:') && !m.ch.split(':').slice(1).includes(ukey))) return send(res, 404, { error: 'Сообщение не найдено.' });
+    const b = await readJson(req);
+    if (!REACTIONS.includes(b.emoji)) return send(res, 400, { error: 'Такой реакции нет.' });
+    if (!allow('rx:' + ukey, 60, 60 * 1000)) return send(res, 429, { error: 'Слишком часто.' });
+    m.reacts = m.reacts || {};
+    const had = (m.reacts[b.emoji] || []).includes(ukey);
+    for (const e of Object.keys(m.reacts)) { m.reacts[e] = m.reacts[e].filter((k) => k !== ukey); if (!m.reacts[e].length) delete m.reacts[e]; }
+    if (!had) (m.reacts[b.emoji] = m.reacts[b.emoji] || []).push(ukey);
+    if (!Object.keys(m.reacts).length) delete m.reacts;
+    save();
+    broadcast('react', { id: m.id, ch: m.ch, reacts: view(m).reacts || {} }, m.ch.startsWith('dm:') ? m.ch.split(':').slice(1) : null);
+    return send(res, 200, { ok: true });
+  }
+  if (req.method === 'POST' && /^\/api\/messages\/[^/]+\/undo$/.test(url.pathname)) {
+    const m = db.messages.find((x) => x.id === decodeURIComponent(url.pathname.split('/')[3]));
+    if (!m || !m.delAt || m.delBy !== ukey) return send(res, 404, { error: 'Отменять уже нечего.' });
+    clearTimeout(timers.get(m.id)); timers.delete(m.id);
+    delete m.delAt; delete m.delBy; save();
+    return send(res, 200, { ok: true });
   }
 
   if (route === 'GET /api/badges') {
@@ -373,7 +471,10 @@ async function handleApi(req, res, url) {
       if (!what) return send(res, 400, { error: 'Нельзя.' });
       if (what === 'admin' && !isOwner(ukey)) return send(res, 403, { error: 'Админов назначает только владелец.' });
       if (what === 'admin' && isOwner(tk)) return send(res, 400, { error: 'Владелец уже главный.' });
-      target[what] = !!b.on;
+      if (what === 'premium') {
+        if (b.on === false) { target.premiumUntil = 0; target.premium = false; }
+        else { if (!PLANS[b.plan]) return send(res, 400, { error: 'Выберите тариф.' }); grantPlan(target, b.plan, me.name); }
+      } else target[what] = !!b.on;
     } else {
       if (tk === ukey || isOwner(tk) || (isAdmin(tk) && !isOwner(ukey))) return send(res, 403, { error: 'Этого пользователя забанить нельзя.' });
       target.banned = b.on !== false;
@@ -505,7 +606,7 @@ async function handleApi(req, res, url) {
     for (let i = db.messages.length - 1; i >= 0 && list.length < 100; i--) {
       if (db.messages[i].ch === channelId) list.push(db.messages[i]);
     }
-    return send(res, 200, { messages: list.reverse() });
+    return send(res, 200, { messages: list.reverse().map((x) => view(x, ukey)) });
   }
 
   if (route === 'POST /api/messages') {
@@ -548,8 +649,8 @@ async function handleApi(req, res, url) {
       for (const old of gone) if (old.file) releaseFile(old.file.id);
     }
     save();
-    broadcast('message', m, audience);
-    return send(res, 201, { message: m });
+    broadcast('message', view(m), audience);
+    return send(res, 201, { message: view(m) });
   }
 
   if (req.method === 'DELETE' && url.pathname.startsWith('/api/messages/')) {
@@ -557,11 +658,12 @@ async function handleApi(req, res, url) {
     const i = db.messages.findIndex((m) => m.id === id);
     if (i < 0) return send(res, 404, { error: 'Сообщение не найдено.' });
     if (db.messages[i].user !== user && !(isAdmin(ukey) && !db.messages[i].ch.startsWith('dm:'))) return send(res, 403, { error: 'Можно удалять только свои сообщения.' });
-    const [m] = db.messages.splice(i, 1);
-    if (m.file) releaseFile(m.file.id);
-    save();
-    broadcast('delete', { id: m.id, ch: m.ch }, m.ch.startsWith('dm:') ? m.ch.split(':').slice(1) : null);
-    return send(res, 200, { ok: true });
+    const m = db.messages[i];
+    if (!m.delAt) {
+      m.delAt = Date.now() + 10000; m.delBy = ukey; save();
+      timers.set(m.id, setTimeout(() => commitDelete(m.id), 10000));
+    }
+    return send(res, 200, { ok: true, delAt: m.delAt });
   }
 
   if (route === 'GET /api/stream') {
@@ -620,4 +722,4 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) send(res, 500, { error: 'Ошибка сервера.' });
   }
 });
-init().then(() => server.listen(PORT, HOST, () => console.log(`ВОВЕР: http://localhost:${PORT}`)));
+init().then(() => { resumeDeletes(); return server.listen(PORT, HOST, () => console.log(`ВОВЕР: http://localhost:${PORT}`)); });

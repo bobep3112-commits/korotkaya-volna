@@ -7,6 +7,8 @@
   ];
   var PALETTE = ['#FF8A3D', '#FFC24D', '#FF7A90', '#6CB8FF', '#5FD3A6', '#B7A1FF', '#B6E04F', '#E6D3B3'];
   // Стикеры: герой ВОВЕР в разных настроениях. Рисуются кодом, сервер хранит только имя.
+  var plans = [], currency = '₽', premiumInfo = { until: 0, by: '', plan: '', auto: false }, openTickets = 0, pend = {}, pendTimer = null;
+  var selId = '', REACTS = ['👍', '❤️', '😂', '😮', '😢', '🔥', '👎', '🙏'];
   var role = 'user', premium = false, badgeOff = false, theme = 'cyan', donateUrl = '', ownerName = '';
   var badges = { admins: [], premium: [] };
   var THEMES = {
@@ -27,10 +29,12 @@
     api('GET', '/api/badges').then(function (r) { if (r.ok) { badges = r.data; setMeChip(); if (me) render(); } });
   }
   function readMe(d) {
+    plans = d.plans || []; currency = d.currency || '₽'; premiumInfo = d.premiumInfo || premiumInfo; openTickets = d.openTickets || 0;
+    $('bellBadge').hidden = !openTickets; $('bellBadge').textContent = openTickets > 9 ? '9+' : openTickets;
     role = d.role || 'user'; premium = !!d.premium; badgeOff = !!d.badgeOff; theme = d.theme || 'cyan'; donateUrl = d.donate || ''; ownerName = d.ownerName || '';
     applyTheme(theme);
   }
-  function refreshMe() { api('GET', '/api/me').then(function (r) { if (r.ok) readMe(r.data); else if (r.status === 401 || r.status === 403) leaveChat(); }); }
+  function refreshMe() { api('GET', '/api/me').then(function (r) { if (r.ok) { var was = premium; readMe(r.data); if (!was && premium && role === 'user') flash('Вам выдан премиум' + (premiumInfo.by ? ' (выдал ' + premiumInfo.by + ')' : '') + '!', false, 6000); } else if (r.status === 401 || r.status === 403) leaveChat(); }); }
   var STK = (function () {
     var BODY = 'M3 17.5C4.5 17.5 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 17.5 21 17.5';
     var UP = 'M3 8.2C4.5 8.2 5.2 12.8 7.6 12.8S10.2 20.8 12 20.8 14 12.8 16.4 12.8 19.5 8.2 21 8.2';
@@ -139,18 +143,87 @@
     });
   });
   // ---------- настройки, пожертвования, управление ----------
-  function openDonate() {
-    openSheet('Пожертвования', 'Проект живёт на добровольные пожертвования. Премиум открывает цвета оформления (красный, синий, зелёный и другие) и значок 🌑 после ника.');
-    if (premium) $('sheetList').appendChild(mk('p', 'hint', 'У вас уже есть премиум. Спасибо!'));
-    if (donateUrl) {
-      var link = mk('a', 'primary linkbtn', 'Пожертвовать'); link.href = donateUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      $('sheetActions').appendChild(link);
-      $('sheetList').appendChild(mk('p', 'hint', 'После оплаты напишите @' + ownerName + ' в личные сообщения и укажите свой ник. Премиум выдадут вручную.'));
-    } else {
-      $('sheetList').appendChild(mk('p', 'hint', 'Ссылка для оплаты пока не настроена.' + (role === 'owner' ? ' Задайте переменную DONATE_URL на сервере (адрес https://...).' : '')));
-    }
-    $('sheetActions').appendChild(btn('Закрыть', 'ghost', closeSheet));
+  function fmtDate(ts) { return new Date(ts).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }); }
+  function fmtDT(ts) { return new Date(ts).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+  function planName(id) { var p = plans.filter(function (x) { return x.id === id; })[0]; return p ? p.name : ''; }
+  function premiumLine() {
+    if (premiumInfo.auto) return 'Включён автоматически (права администратора)';
+    if (!premium) return 'Нет';
+    var by = premiumInfo.by ? ' · выдал ' + premiumInfo.by : '', pl = planName(premiumInfo.plan) ? ' · тариф «' + planName(premiumInfo.plan) + '»' : '';
+    if (premiumInfo.until === -1) return 'Навсегда' + pl + by;
+    return 'до ' + fmtDate(premiumInfo.until) + ' (осталось ' + Math.max(Math.ceil((premiumInfo.until - Date.now()) / 86400000), 0) + ' дн.)' + pl + by;
   }
+  function openDonate(planId) {
+    openSheet('Премиум');
+    var L = $('sheetList'), A = $('sheetActions');
+    L.appendChild(mk('p', 'hint', 'Премиум открывает цвета оформления (красный, синий, зелёный и другие) и значок 🌑 после ника. Он действует выбранный срок.'));
+    if (premium) L.appendChild(mk('p', 'hint ok', 'Сейчас: ' + premiumLine()));
+    if (!planId) {
+      plans.forEach(function (p) {
+        var b = mk('button', 'plan'); b.type = 'button';
+        b.append(mk('span', 'pn', p.name), mk('span', 'pp', p.price ? p.price + ' ' + currency : (p.days ? p.days + ' дн.' : '')));
+        b.addEventListener('click', function () { openDonate(p.id); });
+        L.appendChild(b);
+      });
+      A.appendChild(btn('Закрыть', 'ghost', closeSheet));
+      return;
+    }
+    var p = plans.filter(function (x) { return x.id === planId; })[0] || { name: planId, price: '' };
+    L.appendChild(mk('div', 'set-h', 'Тариф: ' + p.name + (p.price ? ' · ' + p.price + ' ' + currency : '')));
+    if (donateUrl) {
+      var link = mk('a', 'primary linkbtn', '1. Оплатить'); link.href = donateUrl; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      A.appendChild(link);
+    } else L.appendChild(mk('p', 'hint', 'Ссылка для оплаты пока не настроена владельцем.' + (role === 'owner' ? ' Задайте переменную DONATE_URL на сервере.' : '')));
+    var note = document.createElement('input'); note.placeholder = 'Время и сумма платежа (по желанию)'; note.maxLength = 200;
+    var out = mk('p', 'hint', '');
+    L.append(mk('p', 'hint', donateUrl ? '2. После оплаты нажмите «Я оплатил(а)». Заявка уйдёт администратору, он проверит платёж и выдаст премиум.' : 'Когда оплатите, нажмите «Я оплатил(а)».'), note, out);
+    A.append(
+      btn('Я оплатил(а)', donateUrl ? 'ghost' : 'primary', function () {
+        api('POST', '/api/tickets', { type: 'premium', plan: planId, text: note.value }).then(function (r) {
+          if (r.ok) { closeSheet(); flash('Заявка отправлена. Администратор проверит платёж.', false, 6000); } else out.textContent = (r.data && r.data.error) || 'Не получилось отправить.';
+        });
+      }),
+      btn('Назад', 'ghost', function () { openDonate(); }));
+  }
+  var TK_STATUS = { open: 'Ждёт ответа', done: 'Решено', granted: 'Премиум выдан', rejected: 'Отклонено' };
+  function openSupport() {
+    var admin = role !== 'user';
+    openSheet(admin ? 'Заявки' : 'Поддержка', admin ? '' : 'Опишите проблему, жалобу или вопрос. Ответит администратор.');
+    var L = $('sheetList'), A = $('sheetActions');
+    if (!admin) {
+      var ta = document.createElement('textarea'); ta.placeholder = 'Что случилось?'; ta.maxLength = 500; ta.rows = 3;
+      var out = mk('p', 'hint', '');
+      L.append(ta, out);
+      A.append(btn('Отправить', 'primary', function () {
+        api('POST', '/api/tickets', { type: 'support', text: ta.value }).then(function (r) {
+          if (r.ok) { ta.value = ''; out.textContent = 'Отправлено. Ответ появится в списке ниже.'; openSupport(); } else out.textContent = (r.data && r.data.error) || 'Не получилось.';
+        });
+      }), btn('Закрыть', 'ghost', closeSheet));
+    } else A.appendChild(btn('Закрыть', 'ghost', closeSheet));
+    var box = mk('div', 'tks'); L.appendChild(box);
+    api('GET', '/api/tickets').then(function (r) {
+      if (!r.ok) return;
+      var ts = r.data.tickets || [];
+      if (!ts.length) box.appendChild(mk('p', 'hint', admin ? 'Заявок нет.' : 'У вас пока нет заявок.'));
+      ts.forEach(function (t) {
+        var c = mk('div', 'tk' + (t.status === 'open' ? ' open' : ''));
+        var kind = t.type === 'premium' ? 'Премиум «' + (t.planName || t.plan) + '»' : 'Поддержка';
+        c.appendChild(mk('div', 'tk-h', (admin ? '@' + t.user + ' · ' : '') + kind + ' · ' + fmtDT(t.ts)));
+        if (t.text) c.appendChild(mk('div', 'tk-t', t.text));
+        if (t.status !== 'open') c.appendChild(mk('div', 'tk-s ' + t.status, TK_STATUS[t.status] + (t.by && admin ? ' · ' + t.by : '')));
+        else if (admin) {
+          var row = mk('div', 'tk-a');
+          var go = function (action) { api('POST', '/api/tickets/' + t.id + '/resolve', { action: action }).then(function (r2) { if (r2.ok) { refreshMe(); openSupport(); } else flash((r2.data && r2.data.error) || 'Не получилось.', true, 4000); }); };
+          if (t.type === 'premium') row.appendChild(btn('Выдать «' + (t.planName || t.plan) + '»', 'primary sm', function () { go('grant'); }));
+          else row.appendChild(btn('Решено', 'primary sm', function () { go('done'); }));
+          row.appendChild(btn('Отклонить', 'ghost sm', function () { go('reject'); }));
+          c.appendChild(row);
+        } else c.appendChild(mk('div', 'tk-s open', TK_STATUS.open));
+        box.appendChild(c);
+      });
+    });
+  }
+  $('bellBtn').addEventListener('click', openSupport);
   function openSettings() {
     openSheet('Настройки');
     var L = $('sheetList');
@@ -161,6 +234,9 @@
       }));
     } else r1.appendChild(mk('span', 'muted', 'нужен премиум'));
     L.appendChild(r1);
+    var pr = mk('div', 'set-row col'); pr.append(mk('span', null, 'Премиум'), mk('span', 'muted', premiumLine()));
+    if (!premium) pr.appendChild(btn('Купить премиум', 'ghost sm', function () { openDonate(); }));
+    L.appendChild(pr);
     L.appendChild(mk('div', 'set-h', 'Цвет оформления'));
     var sw = mk('div', 'swatches');
     Object.keys(THEMES).forEach(function (id) {
@@ -184,16 +260,18 @@
         body.name = n;
         api('POST', path, body).then(function (r) { out.textContent = r.ok ? 'Готово: ' + label + ' для ' + n + '.' : ((r.data && r.data.error) || 'Не получилось.'); });
       }
-      var items = [['Дать премиум', '/api/admin/grant', { what: 'premium', on: true }], ['Снять премиум', '/api/admin/grant', { what: 'premium', on: false }],
+      var sel = document.createElement('select'); plans.forEach(function (p) { var o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o); });
+      var items = [['Выдать премиум', '/api/admin/grant', { what: 'premium', on: true }, true], ['Снять премиум', '/api/admin/grant', { what: 'premium', on: false }],
         ['Забанить', '/api/admin/ban', { on: true }], ['Разбанить', '/api/admin/ban', { on: false }]];
       if (role === 'owner') items.push(['Сделать админом', '/api/admin/grant', { what: 'admin', on: true }], ['Снять админа', '/api/admin/grant', { what: 'admin', on: false }]);
-      items.forEach(function (it) { grid.appendChild(btn(it[0], 'ghost sm', function () { act(it[1], Object.assign({}, it[2]), it[0].toLowerCase()); })); });
-      L.append(inp, grid, out);
+      items.forEach(function (it) { grid.appendChild(btn(it[0], 'ghost sm', function () { var body = Object.assign({}, it[2]); if (it[3]) body.plan = sel.value; act(it[1], body, it[0].toLowerCase()); })); });
+      L.append(inp, sel, grid, out);
     }
     $('sheetActions').appendChild(btn('Закрыть', 'ghost', closeSheet));
   }
   $('setBtn').addEventListener('click', function () { closeDrawer(); openSettings(); });
   $('donBtn').addEventListener('click', function () { closeDrawer(); openDonate(); });
+  if ([0, 11].indexOf(new Date().getMonth()) >= 0) document.documentElement.classList.add('ny');
 
   // ---------- установка как приложение ----------
   var installEv = null;
@@ -365,7 +443,8 @@
 
   // ---------- сообщения ----------
   var fresh = {}, forceStick = false;
-  function loadMessages() {
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && me) { loadMessages(true); loadBadges(); refreshMe(); } });
+  function loadMessages(quiet) {
     var k = keyOf(cur);
     var url = cur.t === 'ch' ? '/api/messages?ch=' + cur.id : '/api/messages?with=' + encodeURIComponent(cur.id);
     api('GET', url).then(function (r) {
@@ -375,7 +454,7 @@
       msgs = r.data.messages.filter(vis); seen = {};
       msgs.forEach(function (m) { seen[m.id] = true; });
       stickNext = true; render();
-      var l = $('list'); l.classList.remove('enter'); void l.offsetWidth; l.classList.add('enter');
+      if (!quiet) { var l = $('list'); l.classList.remove('enter'); void l.offsetWidth; l.classList.add('enter'); }
     });
   }
   function addMessage(m) {
@@ -398,7 +477,7 @@
     es.onopen = function () {
       setStatus('');
       if (hadOpen) {
-        loadMessages();
+        loadMessages(true);
         api('GET', '/api/me').then(function (r) {
           if (r.ok && (r.data.dms || []).length !== dms.length) { dms = r.data.dms; renderTabs(); }
         });
@@ -407,8 +486,15 @@
     };
     es.addEventListener('message', function (e) { addMessage(JSON.parse(e.data)); });
     es.addEventListener('profiles', function () { loadBadges(); refreshMe(); });
+    es.addEventListener('tickets', function () { refreshMe(); });
+    es.addEventListener('react', function (e) {
+      var d = JSON.parse(e.data), m = msgs.filter(function (x) { return x.id === d.id; })[0];
+      if (!m) return;
+      if (Object.keys(d.reacts || {}).length) m.reacts = d.reacts; else delete m.reacts;
+      render();
+    });
     es.addEventListener('delete', function (e) {
-      var d = JSON.parse(e.data);
+      var d = JSON.parse(e.data); delete pend[d.id];
       var n = msgs.length;
       msgs = msgs.filter(function (m) { return m.id !== d.id; });
       if (msgs.length !== n) render();
@@ -430,6 +516,45 @@
   }
   function timeLabel(ts) { return new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); }
 
+  function react(id, e) {
+    var m = msgs.filter(function (x) { return x.id === id; })[0];
+    if (m) {
+      var r = JSON.parse(JSON.stringify(m.reacts || {})), had = has(r[e] || [], me);
+      Object.keys(r).forEach(function (k) { r[k] = r[k].filter(function (n) { return n.toLowerCase() !== me.toLowerCase(); }); if (!r[k].length) delete r[k]; });
+      if (!had) (r[e] = r[e] || []).push(me);
+      if (Object.keys(r).length) m.reacts = r; else delete m.reacts;
+      render();
+    }
+    api('POST', '/api/messages/' + encodeURIComponent(id) + '/react', { emoji: e }).then(function (r2) {
+      if (!r2.ok) { flash((r2.data && r2.data.error) || 'Реакция не поставилась.', true, 4000); loadMessages(true); }
+    });
+  }
+  function startDelete(id) {
+    api('DELETE', '/api/messages/' + encodeURIComponent(id)).then(function (r) {
+      if (!r.ok) return flash((r.data && r.data.error) || 'Не удалось удалить.', true, 4000);
+      selId = ''; pend[id] = Date.now() + 10000; render();
+    });
+  }
+  function undoDelete(id) {
+    api('POST', '/api/messages/' + encodeURIComponent(id) + '/undo').then(function (r) {
+      delete pend[id];
+      if (!r.ok) { flash((r.data && r.data.error) || 'Не получилось отменить.', true, 4000); loadMessages(true); } else { var m = msgs.filter(function (x) { return x.id === id; })[0]; if (m) delete m.pending; render(); }
+    });
+  }
+  function tickPend() {
+    if (pendTimer) return;
+    pendTimer = setInterval(function () {
+      var ids = Object.keys(pend);
+      if (!ids.length) { clearInterval(pendTimer); pendTimer = null; return; }
+      var now = Date.now(), removed = false;
+      ids.forEach(function (id) {
+        var left = Math.ceil((pend[id] - now) / 1000);
+        if (left <= 0) { delete pend[id]; msgs = msgs.filter(function (m) { return m.id !== id; }); removed = true; }
+        else { var el = document.querySelector('[data-pend="' + id + '"]'); if (el) el.textContent = 'Сообщение будет удалено через ' + left + ' с'; }
+      });
+      if (removed) render();
+    }, 250);
+  }
   function fileNode(f) {
     var src = '/api/files/' + f.id;
     var w = document.createElement('div'); w.className = 'att ' + f.kind;
@@ -468,6 +593,16 @@
     msgs.forEach(function (m, idx) {
       var dk = new Date(m.ts).toDateString();
       if (dk !== prevDay) { var s = document.createElement('div'); s.className = 'day'; s.textContent = dayLabel(m.ts); nodes.push(s); }
+      if (m.pending && !pend[m.id]) pend[m.id] = Math.min(m.pending, Date.now() + 10000);
+      if (pend[m.id]) {
+        var pr = document.createElement('div'); pr.className = 'row pending' + (m.user === me ? ' mine' : '');
+        var pb = document.createElement('div'); pb.className = 'bubble pend';
+        var ps = document.createElement('span'); ps.setAttribute('data-pend', m.id); ps.textContent = 'Сообщение будет удалено через ' + Math.max(Math.ceil((pend[m.id] - Date.now()) / 1000), 0) + ' с';
+        var pu = document.createElement('button'); pu.type = 'button'; pu.className = 'undo'; pu.textContent = 'Отменить';
+        pu.addEventListener('click', function () { undoDelete(m.id); });
+        pb.append(ps, pu); pr.appendChild(pb); nodes.push(pr); prev = m; prevDay = dk;
+        return;
+      }
       var mine = m.user === me;
       var grouped = prev && prev.user === m.user && dk === prevDay && (m.ts - prev.ts) < 5 * 60000;
       var nx = msgs[idx + 1];
@@ -500,39 +635,57 @@
       if (m.file && !m.stk) bub.appendChild(fileNode(m.file));
       if (m.text) { var tx = document.createElement('div'); tx.className = 'txt' + (!m.file && BIG_EMOJI.test(m.text) ? ' big' : ''); tx.textContent = m.text; bub.appendChild(tx); }
       var meta = document.createElement('div'); meta.className = 'meta';
+      var rx = m.reacts || {}, rkeys = Object.keys(rx);
+      if (rkeys.length) {
+        var chips = document.createElement('div'); chips.className = 'rxs';
+        rkeys.forEach(function (e) {
+          var c = document.createElement('button'); c.type = 'button'; c.className = 'rx' + (has(rx[e], me) ? ' mine' : '');
+          c.textContent = e + ' ' + rx[e].length; c.title = rx[e].join(', ');
+          c.addEventListener('click', function (ev) { ev.stopPropagation(); react(m.id, e); });
+          chips.appendChild(c);
+        });
+        bub.appendChild(chips);
+      }
       if (mine || (role !== 'user' && cur.t === 'ch')) {
         var del = document.createElement('button'); del.type = 'button'; del.className = 'del'; del.textContent = 'Удалить';
-        del.addEventListener('click', function (ev) {
-          ev.stopPropagation();
-          row.classList.add('gone');
-          api('DELETE', '/api/messages/' + encodeURIComponent(m.id)).then(function (r) {
-            if (!r.ok) { row.classList.remove('gone'); setStatus((r.data && r.data.error) || 'Не удалось удалить.', true); }
-          });
-        });
+        del.addEventListener('click', function (ev) { ev.stopPropagation(); startDelete(m.id); });
         meta.appendChild(del);
-        bub.addEventListener('click', function () { row.classList.toggle('sel'); });
       }
+      bub.addEventListener('click', function (ev) { if (ev.target.closest('a,audio,video,button,input')) return; selId = selId === m.id ? '' : m.id; row.classList.toggle('sel', selId === m.id); });
       var tm = document.createElement('span'); tm.textContent = timeLabel(m.ts); meta.appendChild(tm);
-      bub.appendChild(meta); row.appendChild(bub); nodes.push(row);
+      bub.appendChild(meta);
+      if (selId === m.id) row.classList.add('sel');
+      var bar = document.createElement('div'); bar.className = 'rbar';
+      REACTS.forEach(function (e) {
+        var rb = document.createElement('button'); rb.type = 'button'; rb.textContent = e; rb.setAttribute('aria-label', 'Реакция ' + e);
+        rb.addEventListener('click', function (ev) { ev.stopPropagation(); selId = ''; row.classList.remove('sel'); react(m.id, e); });
+        bar.appendChild(rb);
+      });
+      bub.appendChild(bar); row.appendChild(bub); nodes.push(row);
       prev = m; prevDay = dk;
     });
     list.replaceChildren.apply(list, nodes);
     fresh = {}; pinned = stick;
+    if (Object.keys(pend).length) tickPend();
     if (stick) { if (instant) list.scrollTop = list.scrollHeight; else list.scrollTo({ top: list.scrollHeight, behavior: 'smooth' }); }
   }
 
   // ---------- эмодзи ----------
+  var gridAnim = false;
+  $('emojiGrid').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } });
   function renderEmoji() {
-    var cats = $('emojiCats'); cats.replaceChildren();
-    EMOJI.forEach(function (c, i) {
+    var cats = $('emojiCats');
+    if (cats.children.length === EMOJI.length) {
+      Array.prototype.forEach.call(cats.children, function (b, i) { b.setAttribute('aria-selected', i === emojiCat ? 'true' : 'false'); });
+    } else EMOJI.forEach(function (c, i) {
       var b = document.createElement('button');
       b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === emojiCat ? 'true' : 'false');
       b.textContent = c.icon;
-      b.addEventListener('click', function () { emojiCat = i; renderEmoji(); $('emojiGrid').scrollTop = 0; });
+      b.addEventListener('click', function () { emojiCat = i; gridAnim = true; renderEmoji(); $('emojiGrid').scrollTop = 0; });
       cats.appendChild(b);
     });
     var grid = $('emojiGrid'); grid.replaceChildren();
-    grid.className = 'emoji-grid' + (EMOJI[emojiCat].stickers ? ' stk' : '');
+    grid.className = 'emoji-grid' + (EMOJI[emojiCat].stickers ? ' stk' : '') + (gridAnim ? ' enter' : ''); gridAnim = false;
     if (EMOJI[emojiCat].stickers) {
       var add = document.createElement('button'); add.type = 'button'; add.className = 'stk-add'; add.setAttribute('aria-label', 'Сделать стикер из фото');
       add.innerHTML = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Свой</span>';
